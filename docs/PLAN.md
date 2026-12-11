@@ -40,10 +40,10 @@ the upload route uses a placeholder `extractPages()`.
 - **Done when:** every cell of the matrix matches SPEC §2.
 
 ## Phase 3 — Search
-- [ ] Chunker (per page, overlap), tokenizer, stemmer, stopwords
-- [ ] BM25 over an explicit permitted chunk set (stats computed only over the documents searched)
-- [ ] Non-negative IDF (SPEC §5); test that a single-chunk document is findable
-- [ ] Tests: "internal handling cost" as rev-202/op-101 never returns the review note;
+- [x] Chunker (per page, overlap), tokenizer, stemmer, stopwords
+- [x] BM25 over an explicit permitted chunk set (stats computed only over the documents searched)
+- [x] Non-negative IDF (SPEC §5); test that a single-chunk document is findable
+- [x] Tests: "internal handling cost" as rev-202/op-101 never returns the review note;
       year tokens `1894` match; ranking sanity checks
 - **Done when:** search tests pass.
 
@@ -56,6 +56,9 @@ the upload route uses a placeholder `extractPages()`.
       operator restore is a no-op, `EUR 480.` keeps its full stop, `account receivable` untouched
 - [ ] Per-document name lists stored at upload; tests: unlabelled `Mara Vale` masked, name
       that exists only in a forbidden document does not affect masking
+- [ ] Page-level spans stored at upload; any span overlapping a chunk is masked there with the
+      full value's placeholder. Tests: label cut off (`EUR` | `480`) and value split across
+      two chunks (`Mara` | `Vale`)
 - [ ] Generic name detector on the question (SPEC §6); tests: `Did Mara Vale approve it?` and
       `Mara Vale approved it?` both mask the name when no document lists it
 - [ ] Placeholder sources: cited excerpt → any sent excerpt → question

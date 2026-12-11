@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { canAccess, type AccessRule } from '../access/policy.ts';
 import type { Identity } from '../auth/registry.ts';
 import type { Page } from '../ingest/extractPages.ts';
+import { indexDocument, type IndexedChunk } from '../search/bm25.ts';
 
 export interface DocumentMeta extends AccessRule {
   readonly uploadedBy: string;
@@ -12,6 +13,8 @@ export interface StoredDocument extends DocumentMeta {
   readonly pageCount: number;
   readonly createdAt: string;
   readonly pages: readonly Page[];
+  /** Indexed once at upload, so a question does not re-tokenize its documents. */
+  readonly chunks: readonly IndexedChunk[];
 }
 
 export interface DocumentStore {
@@ -26,15 +29,17 @@ export function createDocumentStore(): DocumentStore {
 
   return {
     add(meta, pages) {
+      const documentId = `doc-${randomUUID()}`;
       const document = {
         ...meta,
         allowedUserIds: [...meta.allowedUserIds], // a later change to the caller's array must not widen access
-        documentId: `doc-${randomUUID()}`,
+        documentId,
         pageCount: pages.length,
         createdAt: new Date().toISOString(),
         pages,
+        chunks: indexDocument(documentId, pages),
       };
-      documents.set(document.documentId, document);
+      documents.set(documentId, document);
       return document;
     },
     getAccessible(user, documentId) {

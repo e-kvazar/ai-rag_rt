@@ -105,7 +105,8 @@ OCR call is an ingestion failure (`422`).
 ## 5. Retrieval
 
 - Chunks never cross page boundaries. ~120 words per chunk, ~30-word overlap.
-  Each chunk: `{ chunkId, documentId, page, text }`.
+  Each chunk: `{ chunkId, documentId, page, start, end, text }`, where `start` (inclusive)
+  and `end` (exclusive) are offsets into the page text: `text = pageText.slice(start, end)`.
 - Tokenizer: lowercase, Unicode-aware, splits on non-alphanumerics (so `1894–1898` →
   `1894`, `1898`), removes a small English stopword list, light suffix stemming.
 - BM25 (`k1 = 1.2`, `b = 0.75`) with `idf = ln(1 + (N - df + 0.5) / (df + 0.5))`, which
@@ -133,6 +134,15 @@ Matching details:
   `Employee reference:` is never read as a name) and is detected within one line.
 - Trailing sentence punctuation stays outside the placeholder: `EUR 480.` → `[amount-1].`
 - Every currency amount is treated as confidential, including public prices (D5).
+
+### Detecting on whole pages
+- **At upload:** detect on each whole page and store spans `{ start, end, type }` (offsets
+  into the page text). This includes every occurrence of the document's own names.
+- **Per request:** a span that overlaps a chunk, even partially, is masked in that chunk
+  with the placeholder of the **full** value. So `EUR` | `480` and `…approver: Mara` |
+  `Vale.…` split across two chunks are masked in both.
+- Names that come from elsewhere (other accessible documents, the question) are also
+  matched against the whole page, then clipped to the chunk.
 
 ### Finding names
 1. **At upload:** run the name rules on each whole document and store the result as

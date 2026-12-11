@@ -17,6 +17,7 @@ test('add returns the stored document', () => {
     pageCount: 2,
     createdAt: expect.any(String),
     pages,
+    chunks: [expect.objectContaining({ documentId: doc.documentId, page: 1, text: 'one' })],
   });
   expect(new Date(doc.createdAt).toISOString()).toBe(doc.createdAt);
   expect(store.getAccessible(reviewer, doc.documentId)).toBe(doc);
