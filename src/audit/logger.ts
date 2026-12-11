@@ -38,8 +38,10 @@ export interface AuditLogger {
   log(entry: AuditEntry): void;
 }
 
+const writeToStdout = (line: string): void => void process.stdout.write(`${line}\n`);
+
 /** `write` receives one JSON line without a trailing newline. */
-export function createAuditLogger(write: (line: string) => void): AuditLogger {
+export function createAuditLogger(write: (line: string) => void = writeToStdout): AuditLogger {
   return { log: (entry) => write(JSON.stringify(auditLine(entry))) };
 }
 

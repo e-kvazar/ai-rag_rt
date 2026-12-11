@@ -27,7 +27,7 @@ function loadConfigOrExit(): Config {
 const config = loadConfigOrExit();
 const server = buildServer({
   registry: createRegistry(config.DEMO_USERS_JSON),
-  audit: createAuditLogger((line) => process.stdout.write(`${line}\n`)),
+  audit: createAuditLogger(),
   store: createDocumentStore(),
   extractPages,
   model: createOpenAIModel({

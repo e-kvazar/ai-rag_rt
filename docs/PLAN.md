@@ -107,13 +107,18 @@ the upload route uses a placeholder `extractPages()`.
 - **Done when:** all scenarios in the demo section of `docs/ASSIGNMENT.md` pass against text fixtures.
 
 ## Phase 7 — Required tests (stubbed model)
-- [ ] Outbound payload contains `[name-1]`, `[number-1]`, `[amount-1]`; never `Mara Vale`, `582931`, `EUR 480`
-- [ ] Operator view vs reviewer view of the same approver question
-- [ ] Direct access: rev-201 answered, rev-202 → 404, op-101 → 404, stub call count 0 for the 404s
-- [ ] Cross-document: rev-201 → `EUR 480` cited p.1 of review note; rev-202 and op-101 → `needs_review`
-- [ ] Model called but stub returns `supported: false` → `needs_review`, empty `answers` and `evidence`
-- [ ] Audit: 400 → `not_evaluated`; unknown `documentId` never logged
-- [ ] Audit lines: capture stdout, assert no token / question / original values; restored entry has placeholder + doc + page
+- [x] Outbound payload contains `[name-1]`, `[number-1]`, `[amount-1]`; never `Mara Vale`, `582931`, `EUR 480`
+- [x] Full HTTP flow: upload → answer, with a fixture extractor and the stub model
+- [x] Real `OpenAIAnswerModel` with a fake fetch: the actual HTTP request body has placeholders
+      and no raw demo values
+- [x] Operator view vs reviewer view of the same approver question
+- [x] Direct access: rev-201 answered, rev-202 → 404, op-101 → 404, stub call count 0 for the 404s
+- [x] Cross-document: rev-201 → `EUR 480` cited p.1 of review note; rev-202 and op-101 → `needs_review`
+- [x] Model called but stub returns `supported: false` → `needs_review`, empty `answers` and `evidence`
+- [x] Audit: 400 → `not_evaluated`; unknown `documentId` never logged
+- [x] Default audit sink: capture ALL stdout and stderr across the demo scenarios, a denied request
+      and a model error; audit lines match SPEC §8, and no output contains a token, question,
+      document text or original value; restored entry has placeholder + doc + page
 - **Done when:** `npm test` green.
 
 ## Phase 8 — Ingestion (uses `pdf/`)
@@ -126,6 +131,9 @@ the upload route uses a placeholder `extractPages()`.
       everywhere; also "Oranges", "Agriculture", "Foreign")
 - [ ] Run the detector on the real OCR output: Markdown or table marks between a label and its
       value (`**Approver:** Mara Vale`) would hide the value
+- [ ] Phase 7's output test also runs the real extractor, including on a broken PDF: PDF and OCR
+      libraries often print warnings
+- [ ] Phase 7's full HTTP flow also runs on the real PDFs in `pdf/` (skipped if missing)
 - **Done when:** all 12 index; demo answers match the demo section of `docs/ASSIGNMENT.md`.
 
 ## Phase 9 — Submission
