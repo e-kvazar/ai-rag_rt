@@ -1,0 +1,10 @@
+.env*
+.git
+.claude
+node_modules
+dist
+coverage
+pdf
+docs
+scripts
+test

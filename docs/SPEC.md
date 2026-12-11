@@ -1,0 +1,238 @@
+# SPEC — our interpretation of the assignment
+
+`docs/ASSIGNMENT.md` says *what*. This file says *exactly how* we behave, including
+every ambiguity we resolved. Tests are written against this file.
+
+---
+
+## 1. Users and roles
+
+Registry = `DEMO_USERS_JSON` (array of `{ userId, role, token }`), parsed and validated
+at startup.
+Lookup: the `Authorization` header must be `Bearer <token>` (scheme
+case-insensitive, exactly one space, then one token with no whitespace; `Bearer  abc`
+with two spaces → 401). Whitespace around the whole header value is not our concern:
+Node's HTTP parser strips it before we see it. The token is compared against
+every registry entry in constant time (`crypto.timingSafeEqual` on equal-length
+buffers, unequal length = no match). Anything else → 401.
+
+| Role | Upload | Visibilities readable | Sees protected values |
+|---|---|---|---|
+| `reviewer` | yes | `shared`, `reviewer` | yes (restored) |
+| `operator` | no → 403 | `shared` | no (placeholders) |
+
+**Registry validation at startup (fail fast, fail closed).** The service refuses to
+start if `DEMO_USERS_JSON`:
+- is missing, not valid JSON, or not a non-empty array
+- has an entry without a non-empty string `userId` and `token`
+- has a `token` containing any whitespace or control character (tokens are never trimmed)
+- has a `role` other than `reviewer` or `operator`
+- contains a duplicate `token` or a duplicate `userId`
+- has a `userId` equal to any entry's `token` (user IDs are logged); the error gives the index only
+
+Error messages identify the entry by array index and `userId` only, never by token
+value. Example: `DEMO_USERS_JSON: duplicate token at entries 0 and 2 (op-101, rev-201)`.
+
+## 2. Documents and access
+
+Document metadata: `{ documentId, visibility, allowedUserIds: string[], uploadedBy, pageCount, createdAt }`.
+Each document also stores its locally detected person names (§6). They are never
+logged or returned.
+
+`canAccess(user, doc)` is true iff:
+1. the role may read `doc.visibility`, AND
+2. `doc.allowedUserIds` is empty OR contains `user.userId`.
+
+The allowlist also applies to `shared` documents (it can restrict operators too).
+
+`documentId` format: server-generated, `doc-<random>` (not guessable, not sequential).
+
+## 3. HTTP contract
+
+### `GET /health`
+`200 { "status": "ok" }`. No auth, no audit.
+
+### `POST /documents?visibility=shared|reviewer[&allowedUserId=…]*`
+Body: raw `application/pdf`. Order of checks:
+
+| Check | Response |
+|---|---|
+| missing / unknown bearer token | `401` — checked before the body is read |
+| role is operator | `403` (audited, decision `denied`) |
+| `visibility` missing or not `shared`/`reviewer` | `400` |
+| any `allowedUserId` empty or whitespace-only | `400` — never silently dropped, which would widen access |
+| body empty, wrong content type, or not starting with `%PDF-` | `400` (415 for wrong content type) |
+| ingestion failure | `422` |
+| success | `201 { "documentId": "..." }` — only after indexing is complete |
+
+`allowedUserId` may repeat; parse as an array, trim, de-duplicate. Unknown user IDs are
+accepted (the registry may change). No `allowedUserId` at all means no allowlist.
+Body limit: 50 MB.
+
+### `POST /answer`
+Body: `{ "question": string (1–2000 chars), "documentId"?: string }`.
+
+| Check | Response |
+|---|---|
+| missing / unknown token | `401` |
+| invalid body | `400` |
+| `documentId` unknown OR not accessible | `404` — before retrieval and before any model call |
+| model call still failing after its retry (§7) | `502`, audit outcome `error` |
+| otherwise | `200` with `answered` or `needs_review` |
+
+Response:
+```json
+{
+  "runId": "run-…",
+  "status": "answered" | "needs_review",
+  "answers": ["..."],
+  "evidence": [{ "documentId": "doc-…", "page": 1, "quote": "..." }]
+}
+```
+`needs_review` ⇒ `answers: []` and `evidence: []`. Error bodies: `{ "error": "<code>", "runId": "..." }`.
+
+## 4. Ingestion (phase 8 — details later)
+
+Pages are 1-based. A page has "usable text" if its extracted text has ≥ 20 letters and
+≥ 50 % of non-space characters are letters/digits/punctuation; otherwise it is OCR'd.
+Each page keeps `{ pageNumber, text, source: "text" | "ocr" }`.
+
+Empty OCR output is an empty page (`text: ""`, `source: "ocr"`), not an error: the
+page keeps its number, produces no chunks, and the upload still succeeds. A failed
+OCR call is an ingestion failure (`422`).
+
+## 5. Retrieval
+
+- Chunks never cross page boundaries. ~120 words per chunk, ~30-word overlap.
+  Each chunk: `{ chunkId, documentId, page, text }`.
+- Tokenizer: lowercase, Unicode-aware, splits on non-alphanumerics (so `1894–1898` →
+  `1894`, `1898`), removes a small English stopword list, light suffix stemming.
+- BM25 (`k1 = 1.2`, `b = 0.75`) with `idf = ln(1 + (N - df + 0.5) / (df + 0.5))`, which
+  stays positive even when the searched set is a single chunk.
+- **Corpus statistics (N, df, avg length) are computed only over the documents
+  actually searched:** the given document when `documentId` is set, otherwise all
+  documents the caller may access.
+- Return the top `K = 6` chunks with score > 0. Zero hits ⇒ `needs_review`
+  without calling the model.
+
+## 6. Privacy: detection, masking, restore
+
+### What is protected
+| Type | Placeholder | Initial rules (tune with real PDFs) |
+|---|---|---|
+| Person name | `[name-n]` | Capitalized 2–3 word sequences after person labels (`approver`, `approved by`, `signed`, `name`, `employee`, `contact`, `prepared by`, `reviewed by`…) or after `By`; names with initials (`G. L. Rygg`, `E. M, Harvey`). See "Finding names" below |
+| Private identifier | `[number-n]` | Value after identifier labels (`reference`, `ref`, `ID`, `employee no`, `account`, `IBAN`, `phone`…), only if the value contains a digit (`account receivable` is not masked); standalone digit runs of ≥ 5 digits that are not years (1800–2100) |
+| Confidential amount | `[amount-n]` | Currency + number in either order: `EUR 480`, `480 EUR`, `€480`, `$1,200.50`, `USD`, `CZK`, `GBP`… |
+
+**Not protected (must stay readable):** counts and quantities (`18 cartons`), durations
+(`2 business days`), years, page numbers, dates, percentages.
+
+Matching details:
+- Labels match case-insensitively; the name itself must be capitalized (so
+  `Employee reference:` is never read as a name) and is detected within one line.
+- Trailing sentence punctuation stays outside the placeholder: `EUR 480.` → `[amount-1].`
+- Every currency amount is treated as confidential, including public prices (D5).
+
+### Finding names
+1. **At upload:** run the name rules on each whole document and store the result as
+   that document's name list.
+2. **Per request:** take the name lists of the documents the caller may access and
+   mask every occurrence in the question and excerpts, labelled or not. Line breaks
+   inside a name count as spaces. **Never use a name list from a forbidden document:**
+   masking a name would reveal that it exists there.
+3. **Question only:** also run a generic detector: capitalized sequences of 2+ words.
+   A sentence's first word is skipped only if it is a common opener (`Who`, `What`, `When`,
+   `Did`, `Is`, `Does`…): `Did Mara Vale approve it?` and `Mara Vale approved it?` both
+   → `Mara Vale`. Over-masking places (`Los Angeles`) is accepted (D6).
+   Anything found is masked in the excerpts too.
+
+### Pseudonymizer (one instance per request)
+- Masks the question AND all retrieved excerpts with **one shared map**, so the
+  same original value ⇒ the same placeholder everywhere in the request.
+- Numbering starts at 1 per type per request, in order of first appearance
+  (question first, then excerpts in rank order).
+- Map entry: `placeholder → { original, type, sources }`, where `sources` lists every sent
+  excerpt containing the value, plus `"question"` if it occurs there.
+- Lives only in memory for the request, then is discarded. Never logged, never sent.
+
+### Restore
+- Applied to `answers[]` and evidence `quote`s.
+- Only if caller role = `reviewer`.
+- Only placeholders present in this request's map; unknown placeholders (e.g. one the
+  model hallucinated) stay as they are.
+- Operators receive placeholders unchanged — even for `shared` documents.
+- Audit source of a restored value: the first cited excerpt containing it; else the
+  first sent excerpt containing it; `"question"` only if it occurs in no sent excerpt.
+
+## 7. Model call
+
+- One integration: `openai` SDK, `baseURL = OPENAI_BASE_URL`, `model = OPENAI_MODEL`.
+- Input: masked question + masked excerpts labelled `E1..Ek` (page/document metadata
+  is NOT needed by the model and is not sent).
+- System prompt: answer only from excerpts; copy placeholders verbatim; never guess
+  values behind placeholders; if excerpts don't answer, return `supported: false`.
+- Output (JSON, parsed + validated with zod):
+  `{ "supported": boolean, "answers": string[], "citations": [{ "excerpt": "E2", "quote": "..." }] }`
+- `temperature: 0`, timeout 60 s, 1 retry on network/5xx/invalid JSON. If the retry
+  also fails: `502`, audit outcome `error`.
+
+### Post-validation (in code, never trust the model)
+- Drop citations whose excerpt label wasn't sent or whose quote isn't a substring of
+  that masked excerpt (whitespace-normalized comparison).
+- `supported: false`, empty answers, or no valid citation ⇒ `needs_review`.
+- Keyword overlap alone can trigger a model call ("handling cost" matches "Handling
+  instructions"). `needs_review` then relies on `supported: false` and the citation check.
+- Evidence = valid citations mapped back to `{ documentId, page }`, de-duplicated.
+
+## 8. Audit log
+
+One JSON line to stdout per authenticated `upload` or `answer` request, including
+denials (403, 404). A 401 logs only `type`, `runId`, `timestamp`, `userId: null` and
+`outcome: "unauthorized"`.
+
+```json
+{
+  "type": "audit",
+  "runId": "run-…",
+  "timestamp": "ISO-8601",
+  "userId": "rev-201",
+  "role": "reviewer",
+  "action": "upload" | "answer",
+  "accessDecision": "allowed" | "denied" | "not_evaluated",
+  "outcome": "indexed" | "answered" | "needs_review" | "forbidden" | "not_found" | "bad_request" | "unauthorized" | "error",
+  "durationMs": 812,
+  "documentIds": ["doc-…"],
+  "citedPages": [{ "documentId": "doc-…", "page": 1 }],
+  "restored": [{ "placeholder": "[amount-1]", "documentId": "doc-…", "page": 1 }],
+  "maskedCounts": { "name": 1, "number": 1, "amount": 0 },
+  "modelCalled": true
+}
+```
+
+- `accessDecision` is `not_evaluated` when validation fails before the access check
+  (400, 415); `denied` for 403 and 404; otherwise `allowed`.
+- `documentIds` lists only IDs of documents that exist. A submitted ID that matches no
+  document is never logged, because it can contain anything.
+- A restored value with no document source is `{ "placeholder": "[name-1]", "source": "question" }`.
+
+Never in the log: token, raw question, document text, excerpts, original values,
+the map, model input/output text.
+
+`runId` is the same in the HTTP response and its audit line.
+
+## 9. Resolved ambiguities
+
+| Question | Decision |
+|---|---|
+| 403 or 404 for an existing doc the caller can't access? | 404 — the service doesn't reveal that the document exists |
+| Can rev-202 see real values in the shared delivery note? | Yes — restore depends on role, the doc is accessible |
+| Does the allowlist apply to `shared` docs? | Yes, the rule is generic |
+| Hosted OCR sees raw scans — allowed? | Yes, the assignment explicitly allows it; noted in DECISIONS.md |
+| Vector search? | Not used; BM25 only (no hosted embedding = no extra privacy surface) |
+| Log 401s? | Minimal line, no user details |
+| Can an uploader exclude themselves via allowlist? | Allowed; their choice |
+| Empty `allowedUserId=`? | 400 — ignoring it would widen access |
+| Model fails after its retry? | 502, audit outcome `error` |
+| Which documents feed BM25 statistics? | Only those actually searched |
+| Whose names are masked? | Names from documents the caller may access, plus names found in the question |
+| Are public prices confidential? | Yes, all currency amounts are masked (D5) |

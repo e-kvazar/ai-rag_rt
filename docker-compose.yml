@@ -1,0 +1,8 @@
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      PORT: "3000" # fixed inside the container so the port mapping always matches
+    ports:
+      - "3000:3000"

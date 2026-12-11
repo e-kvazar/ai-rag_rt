@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+.env
+pdf/
+*.log
+.DS_Store
+.claude/settings.local.json
+scripts/*.py

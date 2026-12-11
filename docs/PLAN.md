@@ -1,0 +1,102 @@
+# PLAN — phases and progress
+
+Rules: one phase at a time. A phase is done only when every box is ticked,
+`npm run typecheck && npm test` passes, and the reviews in CLAUDE.md have run.
+
+Phase 8 (ingestion) deliberately comes after the core logic, which is built and
+tested on text fixtures first. `pdf/` is already available. Until phase 8, documents enter the store through `documentStore.add(meta, pages)` and
+the upload route uses a placeholder `extractPages()`.
+
+---
+
+## Phase 0 — Scaffold
+- [ ] `package.json` (type: module, engines node >=22), lockfile committed
+- [x] `tsconfig.json` strict, ESM, `dist/` output
+- [x] Fastify server with `buildServer(deps)` factory; `GET /health` → `{ "status": "ok" }`
+- [x] `src/config.ts` validates env with zod; clear error on missing values
+- [x] Vitest configured; one health test using `app.inject()`
+- [x] Multi-stage `Dockerfile` (node:22-slim), `docker-compose.yml` on port 3000 with `env_file: .env`
+- [x] `.gitignore`, `.env.example`
+- **Done when:** `docker compose up --build` → `curl localhost:3000/health` returns ok.
+
+## Phase 1 — Auth + audit skeleton
+- [x] `auth/registry.ts`: parse `DEMO_USERS_JSON`, `resolve(token)`
+- [x] Registry validation + strict `Bearer` parsing per SPEC §1; a test comment notes that Node's
+      HTTP parser strips leading/trailing header whitespace (`app.inject()` bypasses that parser)
+- [x] Auth `onRequest` hook on POST routes (before the body is read) → 401 with `{ error, runId }`
+- [x] `runId` generated per request (`run-` + random), start timestamp kept
+- [x] `audit/logger.ts`: writes one JSON line; typed so forbidden fields can't be passed
+- [x] Fastify `logger: false`; no header/body logging anywhere
+- **Done when:** tests for missing/invalid/valid tokens pass; audit lines contain only spec fields.
+
+## Phase 2 — Documents + access policy
+- [ ] `access/policy.ts`: `canUpload`, `canAccess` (pure)
+- [ ] `store/documents.ts`: `add(meta, pages)`, `get`, `listAccessible(user)`
+- [ ] `POST /documents`: 403 operator, 400 visibility, 400 empty `allowedUserId`, repeated `allowedUserId`, 201
+- [ ] 50 MB `bodyLimit` on `/documents` only, never server-wide
+- [ ] Handlers set the audit outcome explicitly (phase 1 derives it from the status code)
+- [ ] Placeholder `extractPages()` returning a clear "not implemented" for now
+- [ ] Test matrix: 3 users × {shared doc, reviewer doc, reviewer doc allowlisted to rev-201}
+- **Done when:** every cell of the matrix matches SPEC §2.
+
+## Phase 3 — Search
+- [ ] Chunker (per page, overlap), tokenizer, stemmer, stopwords
+- [ ] BM25 over an explicit permitted chunk set (stats computed only over the documents searched)
+- [ ] Non-negative IDF (SPEC §5); test that a single-chunk document is findable
+- [ ] Tests: "internal handling cost" as rev-202/op-101 never returns the review note;
+      year tokens `1894` match; ranking sanity checks
+- **Done when:** search tests pass.
+
+## Phase 4 — Privacy (highest-risk phase)
+- [ ] `privacy/detector.ts` per SPEC §6
+- [ ] `privacy/pseudonymizer.ts`: shared map, stable numbering, `mask`, `restore`
+- [ ] Table-driven tests: name masked, `582931` masked, `EUR 480` masked,
+      `18 cartons` / `2 business days` / years untouched, repeated value → same placeholder,
+      name in question + excerpt → same placeholder, hallucinated `[name-9]` not restored,
+      operator restore is a no-op, `EUR 480.` keeps its full stop, `account receivable` untouched
+- [ ] Per-document name lists stored at upload; tests: unlabelled `Mara Vale` masked, name
+      that exists only in a forbidden document does not affect masking
+- [ ] Generic name detector on the question (SPEC §6); tests: `Did Mara Vale approve it?` and
+      `Mara Vale approved it?` both mask the name when no document lists it
+- [ ] Placeholder sources: cited excerpt → any sent excerpt → question
+- **Done when:** all tests pass and `privacy-reviewer` reports no blocking issue.
+
+## Phase 5 — Model client
+- [ ] `AnswerModel` interface + `OpenAIAnswerModel` (openai SDK, baseURL from env)
+- [ ] Prompt + zod schema for the model's JSON reply; retry once on invalid JSON
+- [ ] `StubAnswerModel` in `test/` that records every outbound payload
+- [ ] Manual smoke script `scripts/smoke-model.ts` (masked sample text only)
+- **Done when:** smoke call to `qwen38-flash-next` returns schema-valid JSON.
+
+## Phase 6 — `/answer` orchestration
+- [ ] auth → validate → access/404 → search → mask → model → verify citations →
+      needs_review → restore → audit → respond (SPEC §3, §7, §8)
+- [ ] Model not called on 404 or zero search hits
+- [ ] `/answer` rejects non-JSON bodies with 415 (Fastify accepts `text/plain` by default)
+- [ ] Uncaught errors never print request or document text (a risk once model and PDF errors exist)
+- [ ] Model failure after retry → 502, audit outcome `error`
+- **Done when:** all scenarios in the demo section of `docs/ASSIGNMENT.md` pass against text fixtures.
+
+## Phase 7 — Required tests (stubbed model)
+- [ ] Outbound payload contains `[name-1]`, `[number-1]`, `[amount-1]`; never `Mara Vale`, `582931`, `EUR 480`
+- [ ] Operator view vs reviewer view of the same approver question
+- [ ] Direct access: rev-201 answered, rev-202 → 404, op-101 → 404, stub call count 0 for the 404s
+- [ ] Cross-document: rev-201 → `EUR 480` cited p.1 of review note; rev-202 and op-101 → `needs_review`
+- [ ] Model called but stub returns `supported: false` → `needs_review`, empty `answers` and `evidence`
+- [ ] Audit: 400 → `not_evaluated`; unknown `documentId` never logged
+- [ ] Audit lines: capture stdout, assert no token / question / original values; restored entry has placeholder + doc + page
+- **Done when:** `npm test` green.
+
+## Phase 8 — Ingestion (uses `pdf/`)
+- [ ] Per-page text extraction (pdfjs-dist), usable-text check (SPEC §4)
+- [ ] Render non-text pages to PNG, OCR via `paddleocr-vl-1.6` (or local engine), limited concurrency
+- [ ] Empty OCR output → empty page, upload still succeeds (SPEC §4)
+- [ ] Mixed PDF: `california-citrus-rotterdam.pdf` p.1 OCR, p.6 text
+- [ ] Upload all 12 PDFs; tune detector rules to real wording
+- **Done when:** all 12 index; demo answers match the demo section of `docs/ASSIGNMENT.md`.
+
+## Phase 9 — Submission
+- [ ] Real end-to-end demo via `docker compose` + curl, outputs saved in `docs/demo-output.md`
+- [ ] Two audit samples (restored answer, denied request) in README
+- [ ] Submission README: run instructions, tests, one design choice (from DECISIONS.md)
+- [ ] License acceptance statement + commit hash
