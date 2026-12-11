@@ -213,8 +213,10 @@ These rules are frozen until phase 8 unless a test shows a leak.
   values behind placeholders; if excerpts don't answer, return `supported: false`.
 - Output (JSON, parsed + validated with zod):
   `{ "supported": boolean, "answers": string[], "citations": [{ "excerpt": "E2", "quote": "..." }] }`
-- `temperature: 0`, timeout 60 s, 1 retry on network/5xx/invalid JSON. If the retry
-  also fails: `502`, audit outcome `error`.
+- `temperature: 0`, timeout 60 s, 1 retry on network/5xx/invalid JSON. On 429: up to 2
+  retries, waiting as long as `Retry-After` says, all within 60 s of the first attempt. No
+  retry on any other 4xx. If it still fails: `502`, audit outcome `error`.
+- Errors never contain request or reply content.
 
 ### Post-validation (in code, never trust the model)
 - Drop citations whose excerpt label wasn't sent or whose quote isn't a substring of
@@ -222,8 +224,12 @@ These rules are frozen until phase 8 unless a test shows a leak.
 - `supported: false`, empty answers, or no valid citation ⇒ `needs_review`.
 - Keyword overlap alone can trigger a model call ("handling cost" matches "Handling
   instructions"). `needs_review` then relies on `supported: false` and the citation check.
-- **Guessing cap:** an operator's question with more than 5 distinct protected values ⇒
-  `needs_review` without calling the model, audited with `reason: "too_many_protected_values"`.
+- **Guessing cap (operators only):** a question with more than 5 distinct guess-like
+  candidates ⇒ `needs_review` without calling the model, audited with
+  `reason: "too_many_protected_values"`. Candidates count **whether or not they match a known
+  value**: capitalized word sequences (one word or more, a sentence's first word not counted),
+  digit runs of ≥ 4 characters except years 1800–2100, currency amounts and emails. Anything
+  else masked in the question counts too. Overlapping candidates count once.
 - Evidence = valid citations mapped back to `{ documentId, page }`, de-duplicated.
 
 ## 8. Audit log

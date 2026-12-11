@@ -16,6 +16,10 @@ import {
   type Span,
 } from './detector.ts';
 
+declare const maskedBrand: unique symbol;
+/** Safe to send to a hosted model. Only `pseudonymize` makes it. */
+export type MaskedText = string & { readonly [maskedBrand]: true };
+
 export interface Excerpt {
   /** The whole page, so that a value cut off at the edge of the excerpt is still recognized. */
   readonly page: DetectedPage;
@@ -24,9 +28,9 @@ export interface Excerpt {
 }
 
 export interface Pseudonymized {
-  readonly question: string;
+  readonly question: MaskedText;
   /** In the order given. */
-  readonly excerpts: readonly string[];
+  readonly excerpts: readonly MaskedText[];
   /** Distinct values masked. */
   readonly counts: Readonly<Record<ProtectedType, number>>;
   /**
@@ -141,7 +145,7 @@ export function pseudonymize(
       replacements.push({ placeholder, maskedStart, maskedEnd: maskedPosition, start: from, end: position });
       return placeholder;
     });
-    return { masked, replacements };
+    return { masked: masked as MaskedText, replacements };
   }
 
   const asked = normalizeText(question);

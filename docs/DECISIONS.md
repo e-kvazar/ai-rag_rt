@@ -65,15 +65,18 @@ and an upload whose audit write fails returns 500 although the document is alrea
 **Why:** all three are rare or slow to exploit.
 **In production:** rate limiting plus alerts on the audit log would catch repeated guessing.
 
-## D9 — Operator questions are capped at 5 protected values
+## D9 — Operator questions are capped at 5 guess-like values
 **Context:** one question can list hundreds of guesses, and the model can then be asked which
 one matched an excerpt (D8).
-**Decision:** more than 5 distinct protected values in an operator's question returns
-`needs_review` without calling the model, and the audit line says why.
-**Why:** real questions rarely name more than a few values.
-**Trade-off:** this caps guessing but doesn't remove it. Guesses the rules recognize on their own
-(full names, 5+ digit numbers, amounts) are capped at 5 per question. Bare surnames, lowercase
-names and short identifiers are only recognized when they are right, so wrong ones don't count.
+**Decision:** more than 5 distinct candidates in an operator's question returns `needs_review`
+without calling the model, and the audit line says why. Candidates (SPEC §7) count whether or
+not they match a known value.
+**Why:** bare surnames and similar are masked only when they are right. Counting masked values
+alone let 11 guesses count as 2, so wrong guesses must count too. Real questions rarely name
+more than a few such values.
+**Trade-off:** this caps guessing but doesn't remove it: 5 guesses per question still work, and
+wrong guesses written as lowercase names or short codes (`AB-11`) aren't counted. A genuine
+question naming many places or people is refused.
 
 ## D10 — Reviewer quotes come from the original text, not the placeholder map
 **Context:** "Vale" in one document may not be the "Mara Vale" of another; one spelling of a

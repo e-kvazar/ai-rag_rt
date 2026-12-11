@@ -78,10 +78,10 @@ the upload route uses a placeholder `extractPages()`.
 - **Done when:** all tests pass and `privacy-reviewer` reports no blocking issue.
 
 ## Phase 5 — Model client
-- [ ] `AnswerModel` interface + `OpenAIAnswerModel` (openai SDK, baseURL from env)
-- [ ] Prompt + zod schema for the model's JSON reply; retry once on invalid JSON
-- [ ] `StubAnswerModel` in `test/` that records every outbound payload
-- [ ] Manual smoke script `scripts/smoke-model.ts` (masked sample text only)
+- [x] `AnswerModel` interface + `OpenAIAnswerModel` (openai SDK, baseURL from env)
+- [x] Prompt + zod schema for the model's JSON reply; retries per SPEC §7
+- [x] `StubAnswerModel` in `test/` that records every outbound payload
+- [x] Manual smoke script `scripts/smoke-model.ts` (masked sample text only)
 - **Done when:** smoke call to `qwen38-flash-next` returns schema-valid JSON.
 
 ## Phase 6 — `/answer` orchestration
@@ -90,10 +90,13 @@ the upload route uses a placeholder `extractPages()`.
 - [ ] Model not called on 404 or zero search hits
 - [ ] Operator search must not confirm a name or identifier that is labelled only in another
       accessible document (SPEC §5; found in the phase 4 review)
-- [ ] Operator question with more than 5 distinct protected values → `needs_review`, no model
-      call, audit `reason`; reviewers unaffected (count placeholders in the masked question, not `counts`,
-      which includes the excerpts)
+- [ ] Guessing cap per SPEC §7: operator question with more than 5 guess-like candidates, matching
+      or not → `needs_review`, no model call, audit `reason`; reviewers unaffected. Tests: 11
+      wrong-plus-right guesses refused; `Which report covers 1894–1898?` passes
 - [ ] Excerpts sent to the model are built from page + spans, never from the raw `Hit.chunk.text`
+- [ ] Citation check: a trivial quote (one letter or `.`) is not evidence; blank answers count as
+      empty
+- [ ] Pass only `{ question, excerpts }` to the model, never the whole `pseudonymize()` result
 - [ ] `/answer` rejects non-JSON bodies with 415 (Fastify accepts `text/plain` by default)
 - [ ] Uncaught errors never print request or document text (a risk once model and PDF errors exist)
 - [ ] Model failure after retry → 502, audit outcome `error`
