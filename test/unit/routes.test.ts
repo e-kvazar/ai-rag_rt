@@ -3,7 +3,9 @@ import type { InjectOptions } from 'fastify';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
 import { createRegistry } from '../../src/auth/registry.ts';
+import { extractPages } from '../../src/ingest/extractPages.ts';
 import { buildServer } from '../../src/server.ts';
+import { createDocumentStore } from '../../src/store/documents.ts';
 
 let lines: string[];
 let server: ReturnType<typeof buildServer>;
@@ -13,6 +15,8 @@ beforeEach(() => {
   server = buildServer({
     registry: createRegistry([{ userId: 'op-101', role: 'operator', token: 'SECRET-token' }]),
     audit: createAuditLogger((line) => lines.push(line)),
+    store: createDocumentStore(),
+    extractPages,
   });
 });
 
@@ -40,10 +44,7 @@ function expectError(result: Awaited<ReturnType<typeof call>>, status: number, e
   expect(result.body).toEqual({ error, runId: expect.stringMatching(RUN_ID) });
 }
 
-describe.each([
-  ['/documents', 'upload'],
-  ['/answer', 'answer'],
-])('POST %s', (url, action) => {
+describe.each(['/documents', '/answer'])('POST %s', (url) => {
   const expectUnauthorized = (result: Awaited<ReturnType<typeof call>>) => {
     expectError(result, 401, 'unauthorized');
     expect(result.audit).toEqual({
@@ -54,23 +55,6 @@ describe.each([
       outcome: 'unauthorized',
     });
   };
-  const expectAudit = (result: Awaited<ReturnType<typeof call>>, fields: object) => {
-    expect(result.audit).toEqual({
-      type: 'audit',
-      runId: result.body.runId,
-      timestamp: expect.any(String),
-      userId: 'op-101',
-      role: 'operator',
-      action,
-      durationMs: expect.any(Number),
-      ...fields,
-    });
-    expect(Number.isInteger(result.audit?.durationMs)).toBe(true);
-    expect(result.audit?.durationMs).toBeGreaterThanOrEqual(0);
-    expect(new Date(String(result.audit?.timestamp)).toISOString()).toBe(result.audit?.timestamp);
-    expect(result.line).not.toContain('SECRET');
-  };
-
   test.each([
     undefined,
     'Bearer wrong',
@@ -90,6 +74,26 @@ describe.each([
     const authorization = 'Bearer wrong';
     expectUnauthorized(await call({ method: 'POST', url, headers: { ...headers, authorization }, payload }));
   });
+});
+
+describe('POST /answer', () => {
+  const url = '/answer';
+  const expectAudit = (result: Awaited<ReturnType<typeof call>>, fields: object) => {
+    expect(result.audit).toEqual({
+      type: 'audit',
+      runId: result.body.runId,
+      timestamp: expect.any(String),
+      userId: 'op-101',
+      role: 'operator',
+      action: 'answer',
+      durationMs: expect.any(Number),
+      ...fields,
+    });
+    expect(Number.isInteger(result.audit?.durationMs)).toBe(true);
+    expect(result.audit?.durationMs).toBeGreaterThanOrEqual(0);
+    expect(new Date(String(result.audit?.timestamp)).toISOString()).toBe(result.audit?.timestamp);
+    expect(result.line).not.toContain('SECRET');
+  };
 
   test.each(['Bearer SECRET-token', 'bearer SECRET-token'])('a valid token passes: %s', async (authorization) => {
     const result = await call({ method: 'POST', url, headers: { authorization } });
@@ -101,6 +105,7 @@ describe.each([
     [400, 'bad_request', json, '{"SECRET'],
     [413, 'payload_too_large', json, `"SECRET${'x'.repeat(2 ** 20)}"`],
     [415, 'unsupported_media_type', { 'content-type': 'text/SECRET' }, 'SECRET'],
+    [415, 'unsupported_media_type', { 'content-type': 'application/pdf' }, '%PDF-SECRET'],
   ])('%i for a body that cannot be parsed', async (status, error, headers, payload) => {
     const result = await call({ method: 'POST', url, headers: { ...headers, ...auth }, payload });
     expectError(result, status, error);
@@ -136,6 +141,8 @@ test('a failing audit write blocks the response without leaking the error', asyn
         throw new Error('SECRET');
       },
     },
+    store: createDocumentStore(),
+    extractPages,
   });
   const response = await broken.inject({ method: 'POST', url: '/answer', headers: auth });
   expect(response.statusCode).toBe(500);

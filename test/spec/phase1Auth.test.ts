@@ -2,7 +2,9 @@ import type { InjectOptions } from 'fastify';
 import { describe, expect, test } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
 import { createRegistry, parseBearer, parseUsers } from '../../src/auth/registry.ts';
+import { extractPages } from '../../src/ingest/extractPages.ts';
 import { buildServer } from '../../src/server.ts';
+import { createDocumentStore } from '../../src/store/documents.ts';
 
 const u = (o: object) => JSON.stringify([{ userId: 'a', role: 'operator', token: 'tok', ...o }]);
 
@@ -80,6 +82,8 @@ describe('SPEC 3/8 http', () => {
   const server = buildServer({
     registry: createRegistry([{ userId: 'rev-201', role: 'reviewer', token: 'SECRET-tok' }]),
     audit: createAuditLogger((l) => lines.push(l)),
+    store: createDocumentStore(),
+    extractPages,
   });
   const hit = async (o: InjectOptions) => {
     const n = lines.length;

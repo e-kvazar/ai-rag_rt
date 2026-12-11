@@ -1,7 +1,9 @@
 import { createAuditLogger } from './audit/logger.ts';
 import { createRegistry } from './auth/registry.ts';
 import { loadConfig, type Config } from './config.ts';
+import { extractPages } from './ingest/extractPages.ts';
 import { buildServer } from './server.ts';
+import { createDocumentStore } from './store/documents.ts';
 
 function loadConfigOrExit(): Config {
   try {
@@ -16,6 +18,8 @@ const config = loadConfigOrExit();
 const server = buildServer({
   registry: createRegistry(config.DEMO_USERS_JSON),
   audit: createAuditLogger((line) => process.stdout.write(`${line}\n`)),
+  store: createDocumentStore(),
+  extractPages,
 });
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

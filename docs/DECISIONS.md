@@ -50,4 +50,5 @@ including at a sentence start. Hiding a city is better than leaking a name.
 **Context:** Fastify's `onResponse` hook never fires if the client hangs up first.
 **Decision:** audit in `onSend`, and fail the request if the audit write fails.
 **Why:** otherwise a caller could ask a question, disconnect, and leave no trace.
-**Trade-off:** `durationMs` excludes sending the response; a broken log means no answers.
+**Trade-off:** `durationMs` excludes sending the response; a broken log means no answers,
+and an upload whose audit write fails returns 500 although the document is already stored.

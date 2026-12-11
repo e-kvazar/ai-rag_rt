@@ -61,13 +61,14 @@ Body: raw `application/pdf`. Order of checks:
 | role is operator | `403` (audited, decision `denied`) |
 | `visibility` missing or not `shared`/`reviewer` | `400` |
 | any `allowedUserId` empty or whitespace-only | `400` — never silently dropped, which would widen access |
+| any other query parameter | `400` — a typo such as `allowedUserID` must not widen access |
 | body empty, wrong content type, or not starting with `%PDF-` | `400` (415 for wrong content type) |
 | ingestion failure | `422` |
 | success | `201 { "documentId": "..." }` — only after indexing is complete |
 
 `allowedUserId` may repeat; parse as an array, trim, de-duplicate. Unknown user IDs are
 accepted (the registry may change). No `allowedUserId` at all means no allowlist.
-Body limit: 50 MB.
+Body limit: 50 MB (`413`). Role and query checks run before the body is read.
 
 ### `POST /answer`
 Body: `{ "question": string (1–2000 chars), "documentId"?: string }`.

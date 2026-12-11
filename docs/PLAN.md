@@ -10,7 +10,7 @@ the upload route uses a placeholder `extractPages()`.
 ---
 
 ## Phase 0 — Scaffold
-- [ ] `package.json` (type: module, engines node >=22), lockfile committed
+- [x] `package.json` (type: module, engines node >=22), lockfile committed
 - [x] `tsconfig.json` strict, ESM, `dist/` output
 - [x] Fastify server with `buildServer(deps)` factory; `GET /health` → `{ "status": "ok" }`
 - [x] `src/config.ts` validates env with zod; clear error on missing values
@@ -30,13 +30,13 @@ the upload route uses a placeholder `extractPages()`.
 - **Done when:** tests for missing/invalid/valid tokens pass; audit lines contain only spec fields.
 
 ## Phase 2 — Documents + access policy
-- [ ] `access/policy.ts`: `canUpload`, `canAccess` (pure)
-- [ ] `store/documents.ts`: `add(meta, pages)`, `get`, `listAccessible(user)`
-- [ ] `POST /documents`: 403 operator, 400 visibility, 400 empty `allowedUserId`, repeated `allowedUserId`, 201
-- [ ] 50 MB `bodyLimit` on `/documents` only, never server-wide
-- [ ] Handlers set the audit outcome explicitly (phase 1 derives it from the status code)
-- [ ] Placeholder `extractPages()` returning a clear "not implemented" for now
-- [ ] Test matrix: 3 users × {shared doc, reviewer doc, reviewer doc allowlisted to rev-201}
+- [x] `access/policy.ts`: `canUpload`, `canAccess` (pure)
+- [x] `store/documents.ts`: `add(meta, pages)`, `getAccessible(user, id)`, `listAccessible(user)`
+- [x] `POST /documents`: 403 operator, 400 visibility, 400 empty `allowedUserId`, 400 unknown query parameter, repeated `allowedUserId`, 201
+- [x] 50 MB `bodyLimit` on `/documents` only, never server-wide
+- [x] Handlers set the audit outcome explicitly (phase 1 derives it from the status code)
+- [x] Placeholder `extractPages()` returning a clear "not implemented" for now
+- [x] Test matrix: 3 users × {shared doc, reviewer doc, reviewer doc allowlisted to rev-201}
 - **Done when:** every cell of the matrix matches SPEC §2.
 
 ## Phase 3 — Search
