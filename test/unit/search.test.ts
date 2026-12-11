@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test } from 'vitest';
 import type { Page } from '../../src/ingest/extractPages.ts';
+import { detectDocument } from '../../src/privacy/detector.ts';
 import { chunkDocument, indexDocument, search, tokenize } from '../../src/search/bm25.ts';
 import { createDocumentStore, type DocumentStore } from '../../src/store/documents.ts';
 
@@ -19,7 +20,7 @@ const fixture = (name: string): Page[] =>
     JSON.parse(readFileSync(new URL(`../fixtures/${name}.pages.json`, import.meta.url), 'utf8')) as Omit<Page, 'source'>[]
   ).map((page) => ({ ...page, source: 'text' }));
 
-const doc = (documentId: string, ...texts: string[]) => ({ chunks: indexDocument(documentId, pagesOf(...texts)) });
+const doc = (documentId: string, ...texts: string[]) => ({ chunks: indexDocument(documentId, detectDocument(pagesOf(...texts)).pages) });
 
 const COST = 'What is the internal handling cost?';
 const QUESTIONS: [question: string, page: number][] = [
@@ -40,7 +41,7 @@ describe('access', () => {
   test('only the allowed reviewer finds the review note', () => {
     const { documentId } = store.add(RESTRICTED, fixture('review-note'));
     const found = (user: typeof REV | typeof REV2 | typeof OP) =>
-      search(COST, store.listAccessible(user)).map((hit) => hit.chunk.documentId);
+      search(COST, store.listAccessible(user), user).map((hit) => hit.chunk.documentId);
 
     expect(found(REV)[0]).toBe(documentId);
     for (const user of [REV2, OP]) {
@@ -52,24 +53,24 @@ describe('access', () => {
     const results = () =>
       [REV2, OP].map((user) =>
         [COST, ...QUESTIONS.map(([question]) => question)].map((question) =>
-          search(question, store.listAccessible(user)),
+          search(question, store.listAccessible(user), user),
         ),
       );
     const before = results();
-    const revBefore = search(COST, store.listAccessible(REV));
+    const revBefore = search(COST, store.listAccessible(REV), REV);
     store.add(RESTRICTED, fixture('review-note'));
 
     expect(results()).toEqual(before);
-    expect(search(COST, store.listAccessible(REV))).not.toEqual(revBefore); // the setup can fail
+    expect(search(COST, store.listAccessible(REV), REV)).not.toEqual(revBefore); // the setup can fail
   });
 
   test('one document uses only its own statistics', () => {
-    const alone = search(COST, store.listAccessible(REV));
+    const alone = search(COST, store.listAccessible(REV), REV);
     const { documentId } = store.add(RESTRICTED, fixture('review-note'));
     const delivery = store.getAccessible(REV, deliveryId)!;
 
-    expect(search(COST, [delivery])).toEqual(alone);
-    expect(search(COST, store.listAccessible(REV)).filter((hit) => hit.chunk.documentId !== documentId)).not.toEqual(alone);
+    expect(search(COST, [delivery], REV)).toEqual(alone);
+    expect(search(COST, store.listAccessible(REV), REV).filter((hit) => hit.chunk.documentId !== documentId)).not.toEqual(alone);
   });
 });
 
@@ -78,11 +79,11 @@ describe('ranking', () => {
     const store = createDocumentStore();
     store.add(RESTRICTED, fixture('review-note'));
     const { documentId } = store.add(SHARED, fixture('delivery-note'));
-    expect(search(question, store.listAccessible(REV))[0]?.chunk).toMatchObject({ documentId, page });
+    expect(search(question, store.listAccessible(REV), REV)[0]?.chunk).toMatchObject({ documentId, page });
   });
 
   test('scores follow SPEC §5', () => {
-    const hits = search('carton', [doc('a', 'carton carton shelf', 'shelf')]);
+    const hits = search('carton', [doc('a', 'carton carton shelf', 'shelf')], REV);
     // N=2, df=1, tf=2, length 3, average length 2
     const expected = (Math.log(2) * 2 * 2.2) / (2 + 1.2 * (0.25 + (0.75 * 3) / 2));
     expect(hits.map((hit) => hit.score)).toEqual([expect.closeTo(expected, 10)]);
@@ -91,30 +92,30 @@ describe('ranking', () => {
   test('year ranges tell two editions apart', () => {
     const edition = (years: string) => `Statistical report on wheat imports, edition ${years}. Imports rose steadily.`;
     const documents = [doc('old', edition('1893–1897')), doc('new', edition('1894–1898'))];
-    const top = (question: string) => search(question, documents)[0]?.chunk.documentId;
+    const top = (question: string) => search(question, documents, REV)[0]?.chunk.documentId;
 
     expect(top('What do wheat imports show for 1894–1898?')).toBe('new');
     expect(top('What do wheat imports show for 1893-1897?')).toBe('old');
   });
 
   test('a single-chunk document is findable', () => {
-    expect(search('cartons', [doc('a', 'carton')])).toHaveLength(1);
+    expect(search('cartons', [doc('a', 'carton')], REV)).toHaveLength(1);
   });
 
   test.each(['What is the?', '', '?!', 'zebra'])('no hits for %j', (question) => {
-    expect(search(question, [doc('a', 'What is the carton')])).toEqual([]);
+    expect(search(question, [doc('a', 'What is the carton')], REV)).toEqual([]);
   });
 
   test('no hits without documents or text', () => {
-    expect(search('carton', [])).toEqual([]);
-    expect(search('carton', [doc('a', ' ', 'the')])).toEqual([]);
+    expect(search('carton', [], REV)).toEqual([]);
+    expect(search('carton', [doc('a', ' ', 'the')], REV)).toEqual([]);
   });
 
   test('ties keep document then page order, and k limits them', () => {
     const a = doc('a', 'carton', 'carton', 'carton', 'carton');
     const b = doc('b', 'carton', 'carton', 'carton', 'carton');
     const order = (documents: (typeof a)[], k?: number) =>
-      search('carton', documents, k).map(({ chunk }) => `${chunk.documentId}${chunk.page}`);
+      search('carton', documents, REV, k).map(({ chunk }) => `${chunk.documentId}${chunk.page}`);
 
     expect(order([a, b])).toEqual(['a1', 'a2', 'a3', 'a4', 'b1', 'b2']);
     expect(order([b, a], 5)).toEqual(['b1', 'b2', 'b3', 'b4', 'a1']);
@@ -220,4 +221,31 @@ test('a page without spaces is still split into bounded chunks', () => {
     expect(chunk.text).not.toMatch(/\p{Cs}/u); // no split surrogate pair
   }
   expect(chunks.at(-1)?.end).toBe(text.length);
+});
+
+describe('protected values', () => {
+  const documents = [doc('a', 'Approver: Mara Vale, cost EUR 480, ref 582931, mail m@vale.cz. Vale agreed.', 'carton')];
+
+  test.each(['Mara', 'Vale', 'mara vale', '480', 'EUR', '582931', 'vale.cz'])('an operator gets no hit for %s', (guess) => {
+    expect(search(guess, documents, OP)).toEqual([]);
+    expect(search(guess, documents, REV)).toHaveLength(1);
+  });
+
+  test('an operator finds a value by its type', () => {
+    for (const type of ['name', 'number', 'amount', 'email']) expect(search(type, documents, OP)).toHaveLength(1);
+  });
+
+  test('operator scores do not depend on the values', () => {
+    const scores = (text: string) => search('cost carton', [doc('a', text, 'carton cost')], OP).map((hit) => hit.score);
+    expect(scores('cost EUR 1')).toEqual(scores('cost EUR 480.50 million'));
+    expect(scores('cost EUR 1')).not.toEqual(scores('cost')); // the setup can fail
+  });
+
+  test('a value cut by a chunk boundary is hidden in both chunks', () => {
+    const words = (count: number) => Array.from({ length: count }, (_, i) => `w${i}`).join(' ');
+    const split = [doc('a', `${words(118)} approver: Mara Vale ${words(60)}`)];
+    expect(split[0]!.chunks[0]!.text).toMatch(/Mara$/);
+    expect(search('mara', split, REV).length).toBeGreaterThan(0);
+    expect(search('mara vale', split, OP)).toEqual([]);
+  });
 });

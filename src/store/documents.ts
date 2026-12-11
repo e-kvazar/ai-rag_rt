@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { canAccess, type AccessRule } from '../access/policy.ts';
 import type { Identity } from '../auth/registry.ts';
 import type { Page } from '../ingest/extractPages.ts';
+import { detectDocument, normalizeText, type DetectedPage, type ProtectedValues } from '../privacy/detector.ts';
 import { indexDocument, type IndexedChunk } from '../search/bm25.ts';
 
 export interface DocumentMeta extends AccessRule {
@@ -12,7 +13,10 @@ export interface StoredDocument extends DocumentMeta {
   readonly documentId: string;
   readonly pageCount: number;
   readonly createdAt: string;
-  readonly pages: readonly Page[];
+  /** Normalized text with its protected spans. Never logged or returned. */
+  readonly pages: readonly (Page & DetectedPage)[];
+  /** Never logged or returned. */
+  readonly protectedValues: ProtectedValues;
   /** Indexed once at upload, so a question does not re-tokenize its documents. */
   readonly chunks: readonly IndexedChunk[];
 }
@@ -28,7 +32,10 @@ export function createDocumentStore(): DocumentStore {
   const documents = new Map<string, StoredDocument>();
 
   return {
-    add(meta, pages) {
+    add(meta, rawPages) {
+      const { pages, values } = detectDocument(
+        rawPages.map((page) => ({ ...page, text: normalizeText(page.text) })),
+      );
       const documentId = `doc-${randomUUID()}`;
       const document = {
         ...meta,
@@ -37,6 +44,7 @@ export function createDocumentStore(): DocumentStore {
         pageCount: pages.length,
         createdAt: new Date().toISOString(),
         pages,
+        protectedValues: values,
         chunks: indexDocument(documentId, pages),
       };
       documents.set(documentId, document);

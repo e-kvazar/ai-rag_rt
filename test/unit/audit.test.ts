@@ -43,7 +43,7 @@ test('extra fields are dropped at every level', () => {
       { placeholder: '[amount-1]', documentId: 'doc-1', page: 1 },
       { placeholder: '[name-1]', source: 'question' as const },
     ],
-    maskedCounts: { name: 1, number: 0, amount: 1 },
+    maskedCounts: { name: 1, number: 0, amount: 1, email: 2 },
     modelCalled: true,
   };
   const extra = { original: 'SECRET' };

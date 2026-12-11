@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import type { Page } from '../../src/ingest/extractPages.ts';
-import { chunkDocument, indexDocument, search, tokenize } from '../../src/search/bm25.ts';
+import { chunkDocument, indexDocument, search, tokenize, type ProtectedPage } from '../../src/search/bm25.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 
-const pages = (...texts: string[]): Page[] => texts.map((text, i) => ({ pageNumber: i + 1, text, source: 'text' }));
+const pages = (...texts: string[]): ProtectedPage[] => texts.map((text, i) => ({ pageNumber: i + 1, text, source: 'text', spans: [] }));
+const REV = { role: 'reviewer' } as const;
 const doc = (id: string, ...texts: string[]) => ({ chunks: indexDocument(id, pages(...texts)) });
 
 describe('SPEC 5 BM25 formula (hand computed)', () => {
@@ -12,14 +12,14 @@ describe('SPEC 5 BM25 formula (hand computed)', () => {
     const docs = [doc('d1', 'cat dog'), doc('d2', 'cat cat bird'), doc('d3', 'fish')];
     const idf = Math.log(1 + (3 - 2 + 0.5) / (2 + 0.5)); // df(cat)=2
     const s = (tf: number, len: number) => (idf * tf * 2.2) / (tf + 1.2 * (0.25 + (0.75 * len) / 2));
-    const hits = search('cat', docs);
+    const hits = search('cat', docs, REV);
     expect(hits.map((h) => h.chunk.documentId)).toEqual(['d2', 'd1']);
     expect(hits[0]!.score).toBeCloseTo(s(2, 3), 10);
     expect(hits[1]!.score).toBeCloseTo(s(1, 2), 10);
   });
 
   test('single-chunk corpus still scores > 0', () => {
-    const hits = search('cat', [doc('d1', 'cat dog')]);
+    const hits = search('cat', [doc('d1', 'cat dog')], REV);
     expect(hits).toHaveLength(1);
     expect(hits[0]!.score).toBeGreaterThan(0);
   });
@@ -27,10 +27,10 @@ describe('SPEC 5 BM25 formula (hand computed)', () => {
   test('duplicate query terms do not double the score; top K = 6; zero-score dropped', () => {
     const docs = Array.from({ length: 10 }, (_, i) => doc(`d${i}`, `cat word${i}`));
     docs.push(doc('none', 'zebra'));
-    expect(search('cat', docs)).toHaveLength(6);
-    expect(search('cat cat', docs)[0]!.score).toBeCloseTo(search('cat', docs)[0]!.score, 12);
-    expect(search('unicorn', docs)).toEqual([]);
-    expect(search('cat', [])).toEqual([]);
+    expect(search('cat', docs, REV)).toHaveLength(6);
+    expect(search('cat cat', docs, REV)[0]!.score).toBeCloseTo(search('cat', docs, REV)[0]!.score, 12);
+    expect(search('unicorn', docs, REV)).toEqual([]);
+    expect(search('cat', [], REV)).toEqual([]);
   });
 });
 
@@ -45,12 +45,12 @@ describe('SPEC 5 statistics only over searched documents', () => {
     const opList = store.listAccessible(op);
     expect(opList.map((d) => d.documentId)).toEqual([a.documentId]);
     // identical to a corpus built from document a alone
-    expect(search('cat dog', opList)).toEqual(search('cat dog', [doc('x', 'cat dog bird', 'dog fish')]).map((h) => ({ ...h, chunk: { ...h.chunk, documentId: a.documentId, chunkId: h.chunk.chunkId.replace('x', a.documentId) } })));
+    expect(search('cat dog', opList, op)).toEqual(search('cat dog', [doc('x', 'cat dog bird', 'dog fish')], op).map((h) => ({ ...h, chunk: { ...h.chunk, documentId: a.documentId, chunkId: h.chunk.chunkId.replace('x', a.documentId) } })));
     // documentId-scoped search == searching [that doc] only, differs from the all-docs scores
     const all = store.listAccessible(rev);
     expect(all).toHaveLength(2);
-    const scoped = search('cat', [a]);
-    const wide = search('cat', all);
+    const scoped = search('cat', [a], rev);
+    const wide = search('cat', all, rev);
     expect(scoped[0]!.score).not.toBeCloseTo(wide.find((h) => h.chunk.documentId === a.documentId)!.score, 6);
     expect(scoped.every((h) => h.chunk.documentId === a.documentId)).toBe(true);
     expect(hidden.documentId).not.toBe(a.documentId);

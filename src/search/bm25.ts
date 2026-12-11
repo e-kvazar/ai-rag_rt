@@ -1,4 +1,6 @@
+import type { Identity } from '../auth/registry.ts';
 import type { Page } from '../ingest/extractPages.ts';
+import { replaceSpans, type Span } from '../privacy/detector.ts';
 
 const CHUNK_WORDS = 120;
 const OVERLAP_WORDS = 30;
@@ -15,9 +17,19 @@ export interface Chunk {
   readonly text: string;
 }
 
-export interface IndexedChunk extends Chunk {
-  readonly termCounts: ReadonlyMap<string, number>;
+interface Terms {
+  readonly counts: ReadonlyMap<string, number>;
   readonly length: number;
+}
+
+export interface IndexedChunk extends Chunk {
+  readonly allTerms: Terms;
+  /** With protected values replaced by their type. */
+  readonly publicTerms: Terms;
+}
+
+export interface ProtectedPage extends Page {
+  readonly spans: readonly Span[];
 }
 
 export interface SearchableDocument {
@@ -49,31 +61,49 @@ export function chunkDocument(documentId: string, pages: readonly Page[]): Chunk
   return chunks;
 }
 
-export function indexDocument(documentId: string, pages: readonly Page[]): IndexedChunk[] {
-  return chunkDocument(documentId, pages).map((chunk) => {
-    const tokens = tokenize(chunk.text);
-    const termCounts = new Map<string, number>();
-    for (const token of tokens) termCounts.set(token, (termCounts.get(token) ?? 0) + 1);
-    return { ...chunk, termCounts, length: tokens.length };
-  });
+export function indexDocument(documentId: string, pages: readonly ProtectedPage[]): IndexedChunk[] {
+  return pages.flatMap((page) =>
+    chunkDocument(documentId, [page]).map((chunk) => ({
+      ...chunk,
+      allTerms: countTerms(chunk.text),
+      publicTerms: countTerms(replaceSpans(page.text, page.spans, chunk.start, chunk.end, ({ type }) => ` ${type} `)),
+    })),
+  );
 }
 
-/** BM25 over exactly the documents given: the caller must already have filtered them by access. */
-export function search(question: string, documents: readonly SearchableDocument[], k = 6): Hit[] {
+function countTerms(text: string): Terms {
+  const tokens = tokenize(text);
+  const counts = new Map<string, number>();
+  for (const token of tokens) counts.set(token, (counts.get(token) ?? 0) + 1);
+  return { counts, length: tokens.length };
+}
+
+/**
+ * BM25 over exactly the documents given: the caller must already have filtered them by access.
+ * Anyone but a reviewer searches a text without protected values: a hit or a score would
+ * confirm a guessed value.
+ */
+export function search(
+  question: string,
+  documents: readonly SearchableDocument[],
+  user: Pick<Identity, 'role'>,
+  k = 6,
+): Hit[] {
+  const terms = user.role === 'reviewer' ? 'allTerms' : 'publicTerms';
   const chunks = documents.flatMap((document) => document.chunks);
-  const averageLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0) / chunks.length;
+  const averageLength = chunks.reduce((sum, chunk) => sum + chunk[terms].length, 0) / chunks.length;
 
   const weights = [...new Set(tokenize(question))].map((term) => {
-    const df = chunks.filter((chunk) => chunk.termCounts.has(term)).length;
+    const df = chunks.filter((chunk) => chunk[terms].counts.has(term)).length;
     return { term, idf: Math.log(1 + (chunks.length - df + 0.5) / (df + 0.5)) };
   });
 
   const hits = chunks.map((chunk) => {
     let score = 0;
     for (const { term, idf } of weights) {
-      const tf = chunk.termCounts.get(term);
+      const tf = chunk[terms].counts.get(term);
       if (tf === undefined) continue;
-      score += (idf * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * chunk.length) / averageLength));
+      score += (idf * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * chunk[terms].length) / averageLength));
     }
     return { chunk, score };
   });
@@ -81,7 +111,7 @@ export function search(question: string, documents: readonly SearchableDocument[
   return hits.filter((hit) => hit.score > 0).sort((a, b) => b.score - a.score).slice(0, k);
 }
 
-const STOPWORDS = new Set(
+export const STOPWORDS = new Set(
   (
     'a an and are as at be been but by can could did do does for from had has have how if in into is it ' +
     'its many much of on or s should that the their them then there these they this those to was were ' +

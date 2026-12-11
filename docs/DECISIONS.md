@@ -52,3 +52,33 @@ including at a sentence start. Hiding a city is better than leaking a name.
 **Why:** otherwise a caller could ask a question, disconnect, and leave no trace.
 **Trade-off:** `durationMs` excludes sending the response; a broken log means no answers,
 and an upload whose audit write fails returns 500 although the document is already stored.
+
+## D8 — Known limits of masking
+**Context:** detection is rule-based and works one page at a time.
+**Accepted limits:**
+- A value split across two pages (`EUR` ends one, `480` starts the next) is not detected.
+- An operator can check guesses ("is it 582931?"): the assignment requires the same
+  placeholder for repeated values, so a correct guess shares the excerpt's one. Listing
+  several guesses in one question checks them all at once.
+  The faster routes, search hits and placeholder numbering, are closed (SPEC §5, §6).
+- Homoglyphs, such as Cyrillic letters inside a Latin name, can evade matching.
+**Why:** all three are rare or slow to exploit.
+**In production:** rate limiting plus alerts on the audit log would catch repeated guessing.
+
+## D9 — Operator questions are capped at 5 protected values
+**Context:** one question can list hundreds of guesses, and the model can then be asked which
+one matched an excerpt (D8).
+**Decision:** more than 5 distinct protected values in an operator's question returns
+`needs_review` without calling the model, and the audit line says why.
+**Why:** real questions rarely name more than a few values.
+**Trade-off:** this caps guessing but doesn't remove it. Guesses the rules recognize on their own
+(full names, 5+ digit numbers, amounts) are capped at 5 per question. Bare surnames, lowercase
+names and short identifiers are only recognized when they are right, so wrong ones don't count.
+
+## D10 — Reviewer quotes come from the original text, not the placeholder map
+**Context:** "Vale" in one document may not be the "Mara Vale" of another; one spelling of a
+value stands for all of them in the map.
+**Decision:** quotes are copied verbatim from the stored chunk; only answers use the map. A name
+part is linked to a full name only within the same document.
+**Why:** a citation must say what the page says, and must not name the wrong person.
+**Trade-off:** the model sees two placeholders where one person may be meant.

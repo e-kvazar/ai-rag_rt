@@ -16,7 +16,8 @@ test('add returns the stored document', () => {
     documentId: expect.stringMatching(/^doc-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/),
     pageCount: 2,
     createdAt: expect.any(String),
-    pages,
+    pages: pages.map((page) => ({ ...page, spans: [], document: { names: [], texts: ['one', ''] } })),
+    protectedValues: { names: [], identifiers: [] },
     chunks: [expect.objectContaining({ documentId: doc.documentId, page: 1, text: 'one' })],
   });
   expect(new Date(doc.createdAt).toISOString()).toBe(doc.createdAt);
@@ -47,4 +48,24 @@ test('ids are unique', () => {
   const store = createDocumentStore();
   const ids = Array.from({ length: 100 }, () => store.add(meta, pages).documentId);
   expect(new Set(ids).size).toBe(100);
+});
+
+test('page text is normalized, then spans and values are stored', () => {
+  const doc = createDocumentStore().add(meta, [
+    { pageNumber: 1, text: 'Approver: Mara\u00A0Griﬃn', source: 'text' },
+    { pageNumber: 2, text: 'Mara\u200BGriffin, ref AB-12', source: 'ocr' },
+  ]);
+  const document = { names: ['Mara Griffin'], texts: ['Approver: Mara Griffin', 'MaraGriffin, ref AB-12'] };
+  expect(doc.pages).toEqual([
+    { pageNumber: 1, source: 'text', text: 'Approver: Mara Griffin', spans: [{ start: 10, end: 22, type: 'name' }], document },
+    {
+      pageNumber: 2,
+      source: 'ocr',
+      text: 'MaraGriffin, ref AB-12',
+      spans: [{ start: 0, end: 11, type: 'name' }, { start: 17, end: 22, type: 'number' }],
+      document,
+    },
+  ]);
+  expect(doc.protectedValues).toEqual({ names: ['Mara Griffin'], identifiers: ['AB-12'] });
+  expect(doc.chunks[0]?.text).toBe('Approver: Mara Griffin');
 });

@@ -1,4 +1,5 @@
 import type { Identity } from '../auth/registry.ts';
+import type { ProtectedType } from '../privacy/detector.ts';
 
 type PageRef = { documentId: string; page: number };
 
@@ -26,7 +27,7 @@ export type RequestEntry = Identity & {
   documentIds?: string[];
   citedPages?: PageRef[];
   restored?: ({ placeholder: string } & (PageRef | { source: 'question' }))[];
-  maskedCounts?: { name: number; number: number; amount: number };
+  maskedCounts?: Record<ProtectedType, number>;
   modelCalled?: boolean;
 };
 
@@ -69,6 +70,7 @@ function auditLine(entry: AuditEntry): object {
       name: maskedCounts.name,
       number: maskedCounts.number,
       amount: maskedCounts.amount,
+      email: maskedCounts.email,
     },
     modelCalled: entry.modelCalled,
   };

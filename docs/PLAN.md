@@ -48,20 +48,33 @@ the upload route uses a placeholder `extractPages()`.
 - **Done when:** search tests pass.
 
 ## Phase 4 — Privacy (highest-risk phase)
-- [ ] `privacy/detector.ts` per SPEC §6
-- [ ] `privacy/pseudonymizer.ts`: shared map, stable numbering, `mask`, `restore`
-- [ ] Table-driven tests: name masked, `582931` masked, `EUR 480` masked,
+- [x] `privacy/detector.ts` per SPEC §6
+- [x] `privacy/pseudonymizer.ts`: shared map, stable numbering, `mask`, `restore`
+- [x] Table-driven tests: name masked, `582931` masked, `EUR 480` masked,
       `18 cartons` / `2 business days` / years untouched, repeated value → same placeholder,
       name in question + excerpt → same placeholder, hallucinated `[name-9]` not restored,
       operator restore is a no-op, `EUR 480.` keeps its full stop, `account receivable` untouched
-- [ ] Per-document name lists stored at upload; tests: unlabelled `Mara Vale` masked, name
+- [x] Per-document name lists stored at upload; tests: unlabelled `Mara Vale` masked, name
       that exists only in a forbidden document does not affect masking
-- [ ] Page-level spans stored at upload; any span overlapping a chunk is masked there with the
+- [x] Page-level spans stored at upload; any span overlapping a chunk is masked there with the
       full value's placeholder. Tests: label cut off (`EUR` | `480`) and value split across
       two chunks (`Mara` | `Vale`)
-- [ ] Generic name detector on the question (SPEC §6); tests: `Did Mara Vale approve it?` and
+- [x] Generic name detector on the question (SPEC §6); tests: `Did Mara Vale approve it?` and
       `Mara Vale approved it?` both mask the name when no document lists it
-- [ ] Placeholder sources: cited excerpt → any sent excerpt → question
+- [x] Name parts masked when capitalised, ≥ 3 letters, not a stopword; test: `Did Vale approve it?`
+- [x] Known full names match in any case; test: `did mara vale approve it?`
+- [x] Repeated identifiers ≥ 4 characters; test: a later bare `AB-12`
+- [x] Emails as `[email-n]`; test
+- [x] Two token streams per chunk: full for reviewers, spans replaced by type for operators; test: guessing a value gives no hit
+- [x] Excerpts numbered before the question; test: a guess's position is not revealed
+- [x] Text normalized at upload and in questions; tests: `Griﬃn` and `Mara\u200BVale` masked, `40½` and
+      diacritics unchanged
+- [x] Names in lists (`and`, `,`, `&`); test
+- [x] Names of 2–4 words with particles (`Jan de Vries`); test
+- [x] Name parts linked to a full name only within the same document
+- [x] Reviewer quotes verbatim from the chunk; test: doc A "Mara Vale", doc B only "Vale",
+      both retrieved → doc B's quote reads "Vale"
+- [x] Placeholder sources: cited excerpt → any sent excerpt → question
 - **Done when:** all tests pass and `privacy-reviewer` reports no blocking issue.
 
 ## Phase 5 — Model client
@@ -75,6 +88,12 @@ the upload route uses a placeholder `extractPages()`.
 - [ ] auth → validate → access/404 → search → mask → model → verify citations →
       needs_review → restore → audit → respond (SPEC §3, §7, §8)
 - [ ] Model not called on 404 or zero search hits
+- [ ] Operator search must not confirm a name or identifier that is labelled only in another
+      accessible document (SPEC §5; found in the phase 4 review)
+- [ ] Operator question with more than 5 distinct protected values → `needs_review`, no model
+      call, audit `reason`; reviewers unaffected (count placeholders in the masked question, not `counts`,
+      which includes the excerpts)
+- [ ] Excerpts sent to the model are built from page + spans, never from the raw `Hit.chunk.text`
 - [ ] `/answer` rejects non-JSON bodies with 415 (Fastify accepts `text/plain` by default)
 - [ ] Uncaught errors never print request or document text (a risk once model and PDF errors exist)
 - [ ] Model failure after retry → 502, audit outcome `error`
@@ -96,6 +115,10 @@ the upload route uses a placeholder `extractPages()`.
 - [ ] Empty OCR output → empty page, upload still succeeds (SPEC §4)
 - [ ] Mixed PDF: `california-citrus-rotterdam.pdf` p.1 OCR, p.6 text
 - [ ] Upload all 12 PDFs; tune detector rules to real wording
+      (known over-masking: "U.S. Department" is taken for a name, so "Department" is masked
+      everywhere; also "Oranges", "Agriculture", "Foreign")
+- [ ] Run the detector on the real OCR output: Markdown or table marks between a label and its
+      value (`**Approver:** Mara Vale`) would hide the value
 - **Done when:** all 12 index; demo answers match the demo section of `docs/ASSIGNMENT.md`.
 
 ## Phase 9 — Submission

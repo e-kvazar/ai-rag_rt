@@ -36,8 +36,8 @@ value. Example: `DEMO_USERS_JSON: duplicate token at entries 0 and 2 (op-101, re
 ## 2. Documents and access
 
 Document metadata: `{ documentId, visibility, allowedUserIds: string[], uploadedBy, pageCount, createdAt }`.
-Each document also stores its locally detected person names (§6). They are never
-logged or returned.
+Each document also stores its locally detected spans, person names and identifiers (§6).
+They are never logged or returned.
 
 `canAccess(user, doc)` is true iff:
 1. the role may read `doc.visibility`, AND
@@ -114,6 +114,9 @@ OCR call is an ingestion failure (`422`).
 - **Corpus statistics (N, df, avg length) are computed only over the documents
   actually searched:** the given document when `documentId` is set, otherwise all
   documents the caller may access.
+- **Two token streams per chunk:** the full text for reviewers; for operators, a version with
+  each protected span (§6) replaced by its type (`name`, `number`, `amount`, `email`). So an
+  operator's hits, scores and response times cannot confirm a guessed value.
 - Return the top `K = 6` chunks with score > 0. Zero hits ⇒ `needs_review`
   without calling the model.
 
@@ -122,9 +125,10 @@ OCR call is an ingestion failure (`422`).
 ### What is protected
 | Type | Placeholder | Initial rules (tune with real PDFs) |
 |---|---|---|
-| Person name | `[name-n]` | Capitalized 2–3 word sequences after person labels (`approver`, `approved by`, `signed`, `name`, `employee`, `contact`, `prepared by`, `reviewed by`…) or after `By`; names with initials (`G. L. Rygg`, `E. M, Harvey`). See "Finding names" below |
+| Person name | `[name-n]` | Names of 2–4 capitalized words, with lowercase particles (`van`, `de`, `von`, `der`, `da`), after person labels (`approver`, `approved by`, `signed`, `name`, `employee`, `contact`, `prepared by`, `reviewed by`…) or after `By`; each name in a list joined by `and`, `,` or `&`; names with initials (`G. L. Rygg`, `E. M, Harvey`). See "Finding names" below |
 | Private identifier | `[number-n]` | Value after identifier labels (`reference`, `ref`, `ID`, `employee no`, `account`, `IBAN`, `phone`…), only if the value contains a digit (`account receivable` is not masked); standalone digit runs of ≥ 5 digits that are not years (1800–2100) |
 | Confidential amount | `[amount-n]` | Currency + number in either order: `EUR 480`, `480 EUR`, `€480`, `$1,200.50`, `USD`, `CZK`, `GBP`… |
+| Email address | `[email-n]` | Anything shaped like `name@domain.tld` |
 
 **Not protected (must stay readable):** counts and quantities (`18 cartons`), durations
 (`2 business days`), years, page numbers, dates, percentages.
@@ -134,40 +138,65 @@ Matching details:
   `Employee reference:` is never read as a name) and is detected within one line.
 - Trailing sentence punctuation stays outside the placeholder: `EUR 480.` → `[amount-1].`
 - Every currency amount is treated as confidential, including public prices (D5).
+- **Text clean-up:** page text (at upload, before chunking and detection) and the question
+  (before detection) are normalized, so all offsets refer to normalized text: NFKC, zero-width
+  characters removed, NBSP → space, dashes and quotes unified. Diacritics are kept, and so are
+  fractions, superscripts and symbols (NFKC would turn `40½` into `401⁄2`, `№5` into `No5`).
+  A zero-width character between a word and a 5+ digit number becomes a space, so the
+  number stays detectable. Literal text like `[name-1]` becomes `(name-1)`, so it can never
+  be restored as a real placeholder.
+- **Joined names:** removing a zero-width character can join a name (`Mara\u200BVale` →
+  `MaraVale`). Spaces inside a known name are therefore optional when matching, and a joined
+  name after a person label counts as a name.
+- **Repeated identifiers:** an identifier found by its label is masked everywhere else it
+  occurs, if it has ≥ 4 characters, on word boundaries. Years stay readable.
+
+These rules are frozen until phase 8 unless a test shows a leak.
 
 ### Detecting on whole pages
 - **At upload:** detect on each whole page and store spans `{ start, end, type }` (offsets
-  into the page text). This includes every occurrence of the document's own names.
+  into the page text). This includes every occurrence of the document's own names and
+  repeated identifiers.
 - **Per request:** a span that overlaps a chunk, even partially, is masked in that chunk
   with the placeholder of the **full** value. So `EUR` | `480` and `…approver: Mara` |
   `Vale.…` split across two chunks are masked in both.
-- Names that come from elsewhere (other accessible documents, the question) are also
-  matched against the whole page, then clipped to the chunk.
+- Names and identifiers that come from elsewhere (other accessible documents, the question)
+  are also matched against the whole page, then clipped to the chunk.
 
 ### Finding names
 1. **At upload:** run the name rules on each whole document and store the result as
    that document's name list.
 2. **Per request:** take the name lists of the documents the caller may access and
    mask every occurrence in the question and excerpts, labelled or not. Line breaks
-   inside a name count as spaces. **Never use a name list from a forbidden document:**
+   inside a name count as spaces. Full names (2+ words) match in any case: `mara vale`.
+   **Never use a name list from a forbidden document:**
    masking a name would reveal that it exists there.
 3. **Question only:** also run a generic detector: capitalized sequences of 2+ words.
    A sentence's first word is skipped only if it is a common opener (`Who`, `What`, `When`,
    `Did`, `Is`, `Does`…): `Did Mara Vale approve it?` and `Mara Vale approved it?` both
    → `Mara Vale`. Over-masking places (`Los Angeles`) is accepted (D6).
    Anything found is masked in the excerpts too.
+4. **Name parts:** a single first name or surname of a known name from a permitted document
+   is masked, only if capitalized, ≥ 3 letters and not a stopword (`Did Vale approve it?`).
+   It gets the full name's placeholder only if that full name appears in the **same
+   document**; otherwise, or if several names share the part, it gets its own placeholder.
+   In the question, a part that belongs to exactly one known name gets that name's placeholder.
 
 ### Pseudonymizer (one instance per request)
 - Masks the question AND all retrieved excerpts with **one shared map**, so the
   same original value ⇒ the same placeholder everywhere in the request.
 - Numbering starts at 1 per type per request, in order of first appearance
-  (question first, then excerpts in rank order).
+  (excerpts in rank order first, then the question: otherwise the number would reveal
+  which guess in an operator's question matched).
 - Map entry: `placeholder → { original, type, sources }`, where `sources` lists every sent
   excerpt containing the value, plus `"question"` if it occurs there.
 - Lives only in memory for the request, then is discarded. Never logged, never sent.
 
 ### Restore
-- Applied to `answers[]` and evidence `quote`s.
+- `answers[]` are restored through the placeholder map.
+- Evidence `quote`s are not: for a reviewer, the quote's position in the masked excerpt is
+  mapped back through the span offsets and the **original chunk text** is returned verbatim.
+  Operators get the masked quote.
 - Only if caller role = `reviewer`.
 - Only placeholders present in this request's map; unknown placeholders (e.g. one the
   model hallucinated) stay as they are.
@@ -193,6 +222,8 @@ Matching details:
 - `supported: false`, empty answers, or no valid citation ⇒ `needs_review`.
 - Keyword overlap alone can trigger a model call ("handling cost" matches "Handling
   instructions"). `needs_review` then relies on `supported: false` and the citation check.
+- **Guessing cap:** an operator's question with more than 5 distinct protected values ⇒
+  `needs_review` without calling the model, audited with `reason: "too_many_protected_values"`.
 - Evidence = valid citations mapped back to `{ documentId, page }`, de-duplicated.
 
 ## 8. Audit log
@@ -215,11 +246,13 @@ denials (403, 404). A 401 logs only `type`, `runId`, `timestamp`, `userId: null`
   "documentIds": ["doc-…"],
   "citedPages": [{ "documentId": "doc-…", "page": 1 }],
   "restored": [{ "placeholder": "[amount-1]", "documentId": "doc-…", "page": 1 }],
-  "maskedCounts": { "name": 1, "number": 1, "amount": 0 },
-  "modelCalled": true
+  "maskedCounts": { "name": 1, "number": 1, "amount": 0, "email": 0 },
+  "modelCalled": true,
+  "reason": "too_many_protected_values"
 }
 ```
 
+- `reason` is present only when it applies; that value is the only one so far.
 - `accessDecision` is `not_evaluated` when validation fails before the access check
   (400, 415); `denied` for 403 and 404; otherwise `allowed`.
 - `documentIds` lists only IDs of documents that exist. A submitted ID that matches no
