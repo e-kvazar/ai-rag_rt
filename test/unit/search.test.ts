@@ -20,7 +20,10 @@ const fixture = (name: string): Page[] =>
     JSON.parse(readFileSync(new URL(`../fixtures/${name}.pages.json`, import.meta.url), 'utf8')) as Omit<Page, 'source'>[]
   ).map((page) => ({ ...page, source: 'text' }));
 
-const doc = (documentId: string, ...texts: string[]) => ({ chunks: indexDocument(documentId, detectDocument(pagesOf(...texts)).pages) });
+const doc = (documentId: string, ...texts: string[]) => {
+  const { pages, values } = detectDocument(pagesOf(...texts));
+  return { pages, chunks: indexDocument(documentId, pages), protectedValues: values };
+};
 
 const COST = 'What is the internal handling cost?';
 const QUESTIONS: [question: string, page: number][] = [
@@ -115,7 +118,7 @@ describe('ranking', () => {
     const a = doc('a', 'carton', 'carton', 'carton', 'carton');
     const b = doc('b', 'carton', 'carton', 'carton', 'carton');
     const order = (documents: (typeof a)[], k?: number) =>
-      search('carton', documents, REV, k).map(({ chunk }) => `${chunk.documentId}${chunk.page}`);
+      search('carton', documents, REV, k === undefined ? {} : { k }).map(({ chunk }) => `${chunk.documentId}${chunk.page}`);
 
     expect(order([a, b])).toEqual(['a1', 'a2', 'a3', 'a4', 'b1', 'b2']);
     expect(order([b, a], 5)).toEqual(['b1', 'b2', 'b3', 'b4', 'a1']);
@@ -229,6 +232,42 @@ describe('protected values', () => {
   test.each(['Mara', 'Vale', 'mara vale', '480', 'EUR', '582931', 'vale.cz'])('an operator gets no hit for %s', (guess) => {
     expect(search(guess, documents, OP)).toEqual([]);
     expect(search(guess, documents, REV)).toHaveLength(1);
+  });
+
+  // SPEC §5: labelled in one document only, so another one has it in its searchable text.
+  const spread = [
+    doc('a', 'Approver: Mara Vale, ref AB-12. Contact: EvaBrown'),
+    doc('b', 'Vale met MaraVale, mara vale and Eva Brown about box AB-12.'),
+  ];
+  test.each(['Vale', 'vale', 'MARA VALE', 'MaraVale', 'Eva', 'brown', 'AB-12', 'ab 12'])('an operator gets no hit in another document for %s', (guess) => {
+    for (const options of [{}, { documentId: 'b' }]) {
+      expect(search(guess, spread, OP, options)).toEqual([]);
+      expect(search(guess, spread, REV, options).length).toBeGreaterThan(0);
+      expect(search(`${guess} box`, spread, OP, options)).toEqual(search('box', spread, OP, options));
+    }
+    expect(search('box', spread, OP)).toHaveLength(1); // the setup can fail
+  });
+
+  // Olive Green and 412-87 are protected in the first document, but these words are readable.
+  test.each(['green', '412', 'shelf'])('an operator finds the readable word %s', (word) => {
+    const documents = [
+      doc('a', 'Approver: Olive Green. Reference: 412-87.'),
+      doc('b', 'Use the green shelf for 412 cartons'),
+    ];
+    expect(search(word, documents, OP).map((hit) => hit.chunk.documentId)).toEqual(['b']);
+    expect(search(word, documents, OP, { documentId: 'b' })).toHaveLength(1);
+  });
+
+  test.each(['mara', 'vale'])('%s: labelled only in the second document', (word) => {
+    const documents = [doc('a', 'Then Mara Vale left.'), doc('b', 'Approver: Mara Vale')];
+    expect(search(word, documents, OP)).toEqual([]);
+    expect(search(word, documents, OP, { documentId: 'a' })).toEqual([]);
+  });
+
+  test('a search of one document uses only its statistics', () => {
+    const [a, b] = [doc('a', 'carton shelf', 'carton'), doc('b', 'carton carton')];
+    expect(search('carton', [a, b], REV, { documentId: 'a' })).toEqual(search('carton', [a], REV));
+    expect(search('carton', [a, b], REV, { documentId: 'c' })).toEqual([]);
   });
 
   test('an operator finds a value by its type', () => {

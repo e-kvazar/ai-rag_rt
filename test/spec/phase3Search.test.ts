@@ -4,7 +4,7 @@ import { createDocumentStore } from '../../src/store/documents.ts';
 
 const pages = (...texts: string[]): ProtectedPage[] => texts.map((text, i) => ({ pageNumber: i + 1, text, source: 'text', spans: [] }));
 const REV = { role: 'reviewer' } as const;
-const doc = (id: string, ...texts: string[]) => ({ chunks: indexDocument(id, pages(...texts)) });
+const doc = (id: string, ...texts: string[]) => ({ pages: pages(...texts), chunks: indexDocument(id, pages(...texts)), protectedValues: { names: [], identifiers: [] } });
 
 describe('SPEC 5 BM25 formula (hand computed)', () => {
   test('scores match k1=1.2, b=0.75, idf=ln(1+(N-df+0.5)/(df+0.5))', () => {

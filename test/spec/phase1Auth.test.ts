@@ -5,6 +5,7 @@ import { createRegistry, parseBearer, parseUsers } from '../../src/auth/registry
 import { extractPages } from '../../src/ingest/extractPages.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
+import { StubAnswerModel } from '../support/stubModel.ts';
 
 const u = (o: object) => JSON.stringify([{ userId: 'a', role: 'operator', token: 'tok', ...o }]);
 
@@ -84,6 +85,7 @@ describe('SPEC 3/8 http', () => {
     audit: createAuditLogger((l) => lines.push(l)),
     store: createDocumentStore(),
     extractPages,
+    model: new StubAnswerModel(),
   });
   const hit = async (o: InjectOptions) => {
     const n = lines.length;

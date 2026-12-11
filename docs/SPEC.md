@@ -71,7 +71,9 @@ accepted (the registry may change). No `allowedUserId` at all means no allowlist
 Body limit: 50 MB (`413`). Role and query checks run before the body is read.
 
 ### `POST /answer`
-Body: `{ "question": string (1–2000 chars), "documentId"?: string }`.
+Body: `{ "question": string (1–2000 chars, not blank), "documentId"?: non-empty string }`.
+Any other field, such as a mistyped `documentID`, is a `400`: ignoring it would silently
+search everything the caller may access.
 
 | Check | Response |
 |---|---|
@@ -116,7 +118,9 @@ OCR call is an ingestion failure (`422`).
   documents the caller may access.
 - **Two token streams per chunk:** the full text for reviewers; for operators, a version with
   each protected span (§6) replaced by its type (`name`, `number`, `amount`, `email`). So an
-  operator's hits, scores and response times cannot confirm a guessed value.
+  operator's hits, scores and response times cannot confirm a guessed value. Per request, the
+  spans also include values known from any other document the operator may access. Terms are
+  never dropped from the question: a readable word that finds nothing would confirm a value.
 - Return the top `K = 6` chunks with score > 0. Zero hits ⇒ `needs_review`
   without calling the model.
 
@@ -219,17 +223,21 @@ These rules are frozen until phase 8 unless a test shows a leak.
 - Errors never contain request or reply content.
 
 ### Post-validation (in code, never trust the model)
+- Drop citations whose quote is trivial: fewer than two words and no placeholder.
 - Drop citations whose excerpt label wasn't sent or whose quote isn't a substring of
   that masked excerpt (whitespace-normalized comparison).
-- `supported: false`, empty answers, or no valid citation ⇒ `needs_review`.
+- `supported: false`, no answer that isn't blank, or no valid citation ⇒ `needs_review`.
 - Keyword overlap alone can trigger a model call ("handling cost" matches "Handling
   instructions"). `needs_review` then relies on `supported: false` and the citation check.
 - **Guessing cap (operators only):** a question with more than 5 distinct guess-like
   candidates ⇒ `needs_review` without calling the model, audited with
   `reason: "too_many_protected_values"`. Candidates count **whether or not they match a known
-  value**: capitalized word sequences (one word or more, a sentence's first word not counted),
-  digit runs of ≥ 4 characters except years 1800–2100, currency amounts and emails. Anything
-  else masked in the question counts too. Overlapping candidates count once.
+  value**: capitalized word sequences (one word or more; one candidate per 4 words, rounded
+  up, since a name has at most 4; a sentence's first word is skipped only if it is a common
+  opener, the same list as in §6), digit runs of ≥ 4 characters except years 1800–2100,
+  currency amounts and emails, plus whatever else the §6 rules find in the question on its
+  own. The count never depends on stored values:
+  otherwise being refused would confirm a guess. Overlapping candidates count once.
 - Evidence = valid citations mapped back to `{ documentId, page }`, de-duplicated.
 
 ## 8. Audit log
@@ -258,6 +266,8 @@ denials (403, 404). A 401 logs only `type`, `runId`, `timestamp`, `userId: null`
 }
 ```
 
+- `documentIds` for `answer`: the requested document, or else the documents whose excerpts
+  were sent to the model.
 - `reason` is present only when it applies; that value is the only one so far.
 - `accessDecision` is `not_evaluated` when validation fails before the access check
   (400, 415); `denied` for 403 and 404; otherwise `allowed`.

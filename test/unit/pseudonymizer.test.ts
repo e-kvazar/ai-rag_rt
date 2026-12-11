@@ -280,7 +280,7 @@ describe('quote', () => {
     const c = add('The delivery came to Vale.');
     for (const user of [reviewer, operator]) {
       const documents = store.listAccessible(user);
-      const hits = search('Vale delivery name', documents, user);
+      const hits = search('Vale delivery name', documents, reviewer); // an operator's finds no names
       const excerpts = hits.map(({ chunk }) => {
         const page = documents.find((doc) => doc.documentId === chunk.documentId)!.pages[chunk.page - 1]!;
         return { page, start: chunk.start, end: chunk.end };

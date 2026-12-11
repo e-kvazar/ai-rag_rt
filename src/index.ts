@@ -2,8 +2,18 @@ import { createAuditLogger } from './audit/logger.ts';
 import { createRegistry } from './auth/registry.ts';
 import { loadConfig, type Config } from './config.ts';
 import { extractPages } from './ingest/extractPages.ts';
+import { createOpenAIModel } from './llm/openaiModel.ts';
 import { buildServer } from './server.ts';
 import { createDocumentStore } from './store/documents.ts';
+
+for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
+  // Without the message and stack: they can quote a question, a document or a model reply.
+  process.on(event, (error: unknown) => {
+    const code = error instanceof Error && 'code' in error ? ` ${String(error.code)}` : '';
+    console.error(`${event}: ${error instanceof Error ? error.name : 'not an Error'}${code}`);
+    process.exit(1);
+  });
+}
 
 function loadConfigOrExit(): Config {
   try {
@@ -20,6 +30,11 @@ const server = buildServer({
   audit: createAuditLogger((line) => process.stdout.write(`${line}\n`)),
   store: createDocumentStore(),
   extractPages,
+  model: createOpenAIModel({
+    baseURL: config.OPENAI_BASE_URL,
+    apiKey: config.OPENAI_API_KEY,
+    model: config.OPENAI_MODEL,
+  }),
 });
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

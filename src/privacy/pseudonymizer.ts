@@ -64,6 +64,30 @@ interface Replacement {
 }
 
 /**
+ * The normalized question, what to mask in it, and a search for the same values and all
+ * `permitted` ones in a page.
+ */
+export function detectQuestion(question: string, permitted: readonly ProtectedValues[]) {
+  const names = permitted.flatMap((values) => values.names);
+  const text = normalizeText(question);
+  const detected = detectText(text);
+  const fullNamesIn = (spans: readonly Span[]) =>
+    spans.map(({ start, end }) => text.slice(start, end)).filter((name) => /\s/.test(name));
+  const known = {
+    names,
+    identifiers: [...permitted.flatMap((values) => values.identifiers), ...detected.identifiers],
+  };
+  // A sequence such as "Will Mara Vale" must not hide that "Mara Vale" is a known name.
+  const knownNames = createMatcher({ names: [], identifiers: [] }, [...names, ...detected.names])(text);
+  const unknownNames = detectQuestionNames(text, knownNames);
+  const questionNames = [...detected.names, ...fullNamesIn(unknownNames)];
+  // In pages the whole sequence is looked for too, so that no word of it stays readable.
+  const findInPage = createMatcher(known, [...questionNames, ...fullNamesIn(detectQuestionNames(text))]);
+  const spans = mergeSpans([...detected.spans, ...unknownNames, ...createMatcher(known, questionNames)(text)]);
+  return { text, spans, findInPage };
+}
+
+/**
  * Masks one request. Excerpts must be in rank order. `permitted` are the values of the
  * documents the caller may access and no others: masking a name reveals that it is known.
  */
@@ -148,20 +172,7 @@ export function pseudonymize(
     return { masked: masked as MaskedText, replacements };
   }
 
-  const asked = normalizeText(question);
-  const detected = detectText(asked);
-  const fullNamesIn = (spans: readonly Span[]) =>
-    spans.map(({ start, end }) => asked.slice(start, end)).filter((name) => /\s/.test(name));
-  const known = {
-    names,
-    identifiers: [...permitted.flatMap((values) => values.identifiers), ...detected.identifiers],
-  };
-  // A sequence such as "Will Mara Vale" must not hide that "Mara Vale" is a known name.
-  const knownNames = createMatcher({ names: [], identifiers: [] }, [...names, ...detected.names])(asked);
-  const unknownNames = detectQuestionNames(asked, knownNames);
-  const questionNames = [...detected.names, ...fullNamesIn(unknownNames)];
-  // In pages the whole sequence is looked for too, so that no word of it stays readable.
-  const findInPage = createMatcher(known, [...questionNames, ...fullNamesIn(detectQuestionNames(asked))]);
+  const { text: asked, spans: questionSpans, findInPage } = detectQuestion(question, permitted);
 
   const pageSpans = new Map<Excerpt['page'], Span[]>();
   // Excerpts come first: otherwise the numbers would reveal which guess in a question matched.
@@ -170,12 +181,7 @@ export function pseudonymize(
     pageSpans.set(page, spans);
     return { ...mask(page.text, spans, start, end, { excerpt: i, document: page.document }), page, start };
   });
-  const maskedQuestion = mask(
-    asked,
-    mergeSpans([...detected.spans, ...unknownNames, ...createMatcher(known, questionNames)(asked)]),
-    0,
-    asked.length,
-  ).masked;
+  const maskedQuestion = mask(asked, questionSpans, 0, asked.length).masked;
 
   return {
     question: maskedQuestion,

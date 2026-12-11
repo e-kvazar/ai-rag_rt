@@ -4,6 +4,7 @@ import { createAuditLogger } from '../../src/audit/logger.ts';
 import { createRegistry } from '../../src/auth/registry.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore, type DocumentStore } from '../../src/store/documents.ts';
+import { StubAnswerModel } from '../support/stubModel.ts';
 
 const REV = { userId: 'rev-201', role: 'reviewer' } as const;
 const REV2 = { userId: 'rev-202', role: 'reviewer' } as const;
@@ -24,6 +25,7 @@ beforeEach(() => {
     audit: createAuditLogger((l) => lines.push(l)),
     store,
     extractPages: async () => PAGES,
+    model: new StubAnswerModel(),
   });
 });
 const H = { authorization: 'Bearer r', 'content-type': 'application/pdf' };

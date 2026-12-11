@@ -30,6 +30,12 @@ test('getAccessible returns undefined for an unknown id', () => {
   for (const id of ['doc-1', '', '__proto__']) expect(store.getAccessible(reviewer, id)).toBeUndefined();
 });
 
+test('exists ignores access', () => {
+  const store = createDocumentStore();
+  const { documentId } = store.add(meta, pages);
+  expect(['doc-1', '__proto__', documentId].map((id) => store.exists(id))).toEqual([false, false, true]);
+});
+
 test('getAccessible returns undefined for an inaccessible document', () => {
   const store = createDocumentStore();
   const { documentId } = store.add(meta, pages);

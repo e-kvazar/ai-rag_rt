@@ -6,6 +6,7 @@ import { createRegistry } from '../../src/auth/registry.ts';
 import { extractPages as placeholder, type ExtractPages } from '../../src/ingest/extractPages.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore, type DocumentStore } from '../../src/store/documents.ts';
+import { StubAnswerModel } from '../support/stubModel.ts';
 
 const REVIEWER = { userId: 'rev-201', role: 'reviewer' } as const;
 const OPERATOR = { userId: 'op-101', role: 'operator' } as const;
@@ -30,6 +31,7 @@ beforeEach(() => {
     audit: createAuditLogger((line) => lines.push(line)),
     store,
     extractPages,
+    model: new StubAnswerModel(),
   });
 });
 

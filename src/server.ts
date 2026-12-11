@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { canUpload } from './access/policy.ts';
+import { answerQuestion } from './answer/service.ts';
 import type { AuditEntry, AuditLogger, RequestEntry } from './audit/logger.ts';
 import { parseBearer, type Identity, type Registry } from './auth/registry.ts';
 import { NotImplementedError, type ExtractPages, type Page } from './ingest/extractPages.ts';
+import type { AnswerModel } from './llm/model.ts';
 import type { DocumentStore } from './store/documents.ts';
 
 /** The part of an audit entry that the code handling the request decides. */
@@ -18,6 +20,8 @@ declare module 'fastify' {
     user: Identity | null;
     startedAt: number;
     auditResult: AuditResult | null;
+    /** The request was read and parsed, so a later error is not the client's. */
+    isParsed: boolean;
   }
 }
 
@@ -26,6 +30,7 @@ export interface ServerDeps {
   audit: AuditLogger;
   store: DocumentStore;
   extractPages: ExtractPages;
+  model: AnswerModel;
 }
 
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
@@ -41,13 +46,19 @@ const uploadQuery = z.strictObject({
     .transform((ids) => [...new Set([ids].flat())]),
 });
 
+// Strict: ignoring a mistyped documentId would silently search everything.
+const answerBody = z.strictObject({
+  question: z.string().max(2000).refine((question) => question.trim() !== ''),
+  documentId: z.string().min(1).optional(),
+});
+
 const ERROR_CODES: Record<number, string> = {
   413: 'payload_too_large',
   415: 'unsupported_media_type',
 };
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
-  const { registry, audit, store, extractPages } = deps;
+  const { registry, audit, store, extractPages, model } = deps;
   const server = Fastify({
     logger: false,
     requestTimeout: 120_000, // for receiving the request, not for handling it
@@ -59,10 +70,14 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   server.decorateRequest('user', null);
   server.decorateRequest('startedAt', 0);
   server.decorateRequest('auditResult', null);
+  server.decorateRequest('isParsed', false);
   server.addHook('onRequest', async (request, reply) => {
     request.startedAt = performance.now();
     // Answered here, not in a 404 handler: that runs only after an unauthenticated body is read.
     if (request.is404) return send(request, reply, 404, 'not_found');
+  });
+  server.addHook('preHandler', async (request) => {
+    request.isParsed = true;
   });
   server.setErrorHandler(sendError);
 
@@ -97,7 +112,11 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       upload,
     );
   });
-  server.post('/answer', { ...audited('answer'), onRequest: authenticate }, notImplemented);
+  // A plugin, so that /documents is unaffected. Only the JSON parser is left.
+  server.register(async (scope) => {
+    scope.removeContentTypeParser('text/plain');
+    scope.post('/answer', { ...audited('answer'), onRequest: authenticate }, answer);
+  });
 
   /** Runs in onRequest, so a rejected upload's body is never read. */
   async function checkUpload(request: FastifyRequest, reply: FastifyReply) {
@@ -144,6 +163,37 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return reply.code(201).send({ documentId });
   }
 
+  async function answer(request: FastifyRequest, reply: FastifyReply) {
+    const { body, user } = request;
+    if (user === null) throw new Error('unauthenticated'); // unreachable, narrows the type
+    // Fastify skips the parser when there is neither a content type nor a body.
+    if (body === undefined) {
+      request.auditResult = BAD_REQUEST;
+      return send(request, reply, 415, 'unsupported_media_type');
+    }
+    const parsed = answerBody.safeParse(body);
+    if (!parsed.success) {
+      request.auditResult = BAD_REQUEST;
+      return send(request, reply, 400, 'bad_request');
+    }
+
+    request.auditResult = { accessDecision: 'allowed', outcome: 'error' }; // if it throws
+    const result = await answerQuestion({ store, model }, user, parsed.data);
+    if (result.status === 'not_found') {
+      request.auditResult = { accessDecision: 'denied', outcome: 'not_found', ...result.audit };
+      return send(request, reply, 404, 'not_found');
+    }
+    if (result.status === 'model_error' || result.status === 'error') {
+      request.auditResult = { accessDecision: 'allowed', outcome: 'error', ...result.audit };
+      return result.status === 'error'
+        ? send(request, reply, 500, 'internal_error')
+        : send(request, reply, 502, 'model_error');
+    }
+    const { status, answers, evidence } = result;
+    request.auditResult = { accessDecision: 'allowed', outcome: status, ...result.audit };
+    return { runId: request.id, status, answers, evidence };
+  }
+
   return server;
 }
 
@@ -161,17 +211,11 @@ function auditEntry(action: RequestEntry['action'], request: FastifyRequest): Au
   };
 }
 
-// Temporary: replaced in phase 6.
-function notImplemented(request: FastifyRequest, reply: FastifyReply) {
-  request.auditResult = { accessDecision: 'allowed', outcome: 'error' };
-  return send(request, reply, 501, 'not_implemented');
-}
-
 /** Never sends error.message: Fastify's messages can echo the URL or the body. */
 function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply) {
   const status =
     error instanceof Error && 'statusCode' in error ? Number(error.statusCode) : 500;
-  if (status >= 400 && status < 500) {
+  if (!request.isParsed && status >= 400 && status < 500) {
     request.auditResult ??= BAD_REQUEST; // the body could not be read or parsed
     return send(request, reply, status, ERROR_CODES[status] ?? 'bad_request');
   }

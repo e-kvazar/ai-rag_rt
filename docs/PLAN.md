@@ -85,21 +85,25 @@ the upload route uses a placeholder `extractPages()`.
 - **Done when:** smoke call to `qwen38-flash-next` returns schema-valid JSON.
 
 ## Phase 6 — `/answer` orchestration
-- [ ] auth → validate → access/404 → search → mask → model → verify citations →
+- [x] auth → validate → access/404 → search → mask → model → verify citations →
       needs_review → restore → audit → respond (SPEC §3, §7, §8)
-- [ ] Model not called on 404 or zero search hits
-- [ ] Operator search must not confirm a name or identifier that is labelled only in another
+- [x] Model not called on 404 or zero search hits
+- [x] Operator search must not confirm a name or identifier that is labelled only in another
       accessible document (SPEC §5; found in the phase 4 review)
-- [ ] Guessing cap per SPEC §7: operator question with more than 5 guess-like candidates, matching
+- [x] Guessing cap per SPEC §7: operator question with more than 5 guess-like candidates, matching
       or not → `needs_review`, no model call, audit `reason`; reviewers unaffected. Tests: 11
-      wrong-plus-right guesses refused; `Which report covers 1894–1898?` passes
-- [ ] Excerpts sent to the model are built from page + spans, never from the raw `Hit.chunk.text`
-- [ ] Citation check: a trivial quote (one letter or `.`) is not evidence; blank answers count as
+      wrong-plus-right guesses refused; `Which report covers 1894–1898?` passes; one-word
+      sentences (`Smith. Novak. …`) refused; a long run of names without commas refused;
+      `What did the United States Department of Agriculture report in 1894?` passes
+- [x] One shared opener list for the question name detector and the cap
+- [x] Strict body: unknown field, blank question or empty `documentId` → 400
+- [x] Excerpts sent to the model are built from page + spans, never from the raw `Hit.chunk.text`
+- [x] Citation check: a trivial quote (under two words and no placeholder) is not evidence; blank answers count as
       empty
-- [ ] Pass only `{ question, excerpts }` to the model, never the whole `pseudonymize()` result
-- [ ] `/answer` rejects non-JSON bodies with 415 (Fastify accepts `text/plain` by default)
-- [ ] Uncaught errors never print request or document text (a risk once model and PDF errors exist)
-- [ ] Model failure after retry → 502, audit outcome `error`
+- [x] Pass only `{ question, excerpts }` to the model, never the whole `pseudonymize()` result
+- [x] `/answer` rejects non-JSON bodies with 415 (Fastify accepts `text/plain` by default)
+- [x] Uncaught errors never print request or document text (a risk once model and PDF errors exist)
+- [x] Model failure after retry → 502, audit outcome `error`
 - **Done when:** all scenarios in the demo section of `docs/ASSIGNMENT.md` pass against text fixtures.
 
 ## Phase 7 — Required tests (stubbed model)

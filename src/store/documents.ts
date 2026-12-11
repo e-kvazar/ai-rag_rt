@@ -26,6 +26,8 @@ export interface DocumentStore {
   /** Undefined for both unknown and inaccessible documents, so callers cannot tell them apart. */
   getAccessible(user: Identity, documentId: string): StoredDocument | undefined;
   listAccessible(user: Identity): StoredDocument[];
+  /** Only to decide whether a denied ID may be logged. Never an access check, and never shown to the caller. */
+  exists(documentId: string): boolean;
 }
 
 export function createDocumentStore(): DocumentStore {
@@ -55,5 +57,6 @@ export function createDocumentStore(): DocumentStore {
       return document && canAccess(user, document) ? document : undefined;
     },
     listAccessible: (user) => [...documents.values()].filter((doc) => canAccess(user, doc)),
+    exists: (documentId) => documents.has(documentId),
   };
 }

@@ -74,9 +74,11 @@ not they match a known value.
 **Why:** bare surnames and similar are masked only when they are right. Counting masked values
 alone let 11 guesses count as 2, so wrong guesses must count too. Real questions rarely name
 more than a few such values.
-**Trade-off:** this caps guessing but doesn't remove it: 5 guesses per question still work, and
-wrong guesses written as lowercase names or short codes (`AB-11`) aren't counted. A genuine
-question naming many places or people is refused.
+The count looks at the question alone. If it used stored values, a refusal would confirm a guess.
+**Trade-off:** this caps guessing but doesn't remove it. One candidate covers up to 4 capitalized
+words, so about 10 spaced or 20 joined full names still fit in a question. Wrong guesses written
+as lowercase names or short codes (`AB-11`) are hardly counted. A genuine question naming many
+places or people is refused.
 
 ## D10 — Reviewer quotes come from the original text, not the placeholder map
 **Context:** "Vale" in one document may not be the "Mara Vale" of another; one spelling of a

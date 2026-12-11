@@ -1,6 +1,6 @@
 import type { Identity } from '../auth/registry.ts';
 import type { Page } from '../ingest/extractPages.ts';
-import { replaceSpans, type Span } from '../privacy/detector.ts';
+import { createMatcher, mergeSpans, replaceSpans, type ProtectedValues, type Span } from '../privacy/detector.ts';
 
 const CHUNK_WORDS = 120;
 const OVERLAP_WORDS = 30;
@@ -23,9 +23,7 @@ interface Terms {
 }
 
 export interface IndexedChunk extends Chunk {
-  readonly allTerms: Terms;
-  /** With protected values replaced by their type. */
-  readonly publicTerms: Terms;
+  readonly terms: Terms;
 }
 
 export interface ProtectedPage extends Page {
@@ -33,7 +31,9 @@ export interface ProtectedPage extends Page {
 }
 
 export interface SearchableDocument {
+  readonly pages: readonly ProtectedPage[];
   readonly chunks: readonly IndexedChunk[];
+  readonly protectedValues: ProtectedValues;
 }
 
 export interface Hit {
@@ -61,14 +61,8 @@ export function chunkDocument(documentId: string, pages: readonly Page[]): Chunk
   return chunks;
 }
 
-export function indexDocument(documentId: string, pages: readonly ProtectedPage[]): IndexedChunk[] {
-  return pages.flatMap((page) =>
-    chunkDocument(documentId, [page]).map((chunk) => ({
-      ...chunk,
-      allTerms: countTerms(chunk.text),
-      publicTerms: countTerms(replaceSpans(page.text, page.spans, chunk.start, chunk.end, ({ type }) => ` ${type} `)),
-    })),
-  );
+export function indexDocument(documentId: string, pages: readonly Page[]): IndexedChunk[] {
+  return chunkDocument(documentId, pages).map((chunk) => ({ ...chunk, terms: countTerms(chunk.text) }));
 }
 
 function countTerms(text: string): Terms {
@@ -79,36 +73,60 @@ function countTerms(text: string): Terms {
 }
 
 /**
- * BM25 over exactly the documents given: the caller must already have filtered them by access.
- * Anyone but a reviewer searches a text without protected values: a hit or a score would
- * confirm a guessed value.
+ * BM25 over `permitted`, all the documents the user may access, or over only one of them.
+ * Anyone but a reviewer searches only what they could read: a hit or a score would confirm a
+ * guessed value. No term is dropped from the question, since that would confirm it too.
  */
 export function search(
   question: string,
-  documents: readonly SearchableDocument[],
+  permitted: readonly SearchableDocument[],
   user: Pick<Identity, 'role'>,
-  k = 6,
+  { documentId, k = 6 }: { documentId?: string | undefined; k?: number } = {},
 ): Hit[] {
-  const terms = user.role === 'reviewer' ? 'allTerms' : 'publicTerms';
-  const chunks = documents.flatMap((document) => document.chunks);
-  const averageLength = chunks.reduce((sum, chunk) => sum + chunk[terms].length, 0) / chunks.length;
+  const publicTerms = user.role === 'reviewer' ? undefined : createPublicTerms(permitted);
+  const chunks = permitted
+    .flatMap((document) => document.chunks)
+    .filter((chunk) => documentId === undefined || chunk.documentId === documentId)
+    .map((chunk) => ({ chunk, terms: publicTerms ? publicTerms(chunk) : chunk.terms }));
+  const averageLength = chunks.reduce((sum, { terms }) => sum + terms.length, 0) / chunks.length;
 
   const weights = [...new Set(tokenize(question))].map((term) => {
-    const df = chunks.filter((chunk) => chunk[terms].counts.has(term)).length;
+    const df = chunks.filter(({ terms }) => terms.counts.has(term)).length;
     return { term, idf: Math.log(1 + (chunks.length - df + 0.5) / (df + 0.5)) };
   });
 
-  const hits = chunks.map((chunk) => {
+  const hits = chunks.map(({ chunk, terms }) => {
     let score = 0;
     for (const { term, idf } of weights) {
-      const tf = chunk[terms].counts.get(term);
+      const tf = terms.counts.get(term);
       if (tf === undefined) continue;
-      score += (idf * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * chunk[terms].length) / averageLength));
+      score += (idf * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * terms.length) / averageLength));
     }
     return { chunk, score };
   });
   // sort() is stable, so ties keep document, page and chunk order.
   return hits.filter((hit) => hit.score > 0).sort((a, b) => b.score - a.score).slice(0, k);
+}
+
+/** The terms of chunks with the values of all `permitted` documents replaced by their type. */
+function createPublicTerms(permitted: readonly SearchableDocument[]): (chunk: IndexedChunk) => Terms {
+  const findKnown = createMatcher({
+    names: permitted.flatMap(({ protectedValues }) => protectedValues.names),
+    identifiers: permitted.flatMap(({ protectedValues }) => protectedValues.identifiers),
+  });
+  const pages = new Map(
+    permitted.flatMap((document) =>
+      document.chunks.map((chunk) => [chunk, document.pages.find((page) => page.pageNumber === chunk.page)!] as const),
+    ),
+  );
+  const pageSpans = new Map<ProtectedPage, Span[]>();
+  return (chunk) => {
+    const page = pages.get(chunk)!;
+    // As in pseudonymize, so that only what stays readable in an excerpt can be found.
+    const spans = pageSpans.get(page) ?? mergeSpans([...page.spans, ...findKnown(page.text)]);
+    pageSpans.set(page, spans);
+    return countTerms(replaceSpans(page.text, spans, chunk.start, chunk.end, ({ type }) => ` ${type} `));
+  };
 }
 
 export const STOPWORDS = new Set(

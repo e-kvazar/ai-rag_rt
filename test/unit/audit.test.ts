@@ -45,6 +45,7 @@ test('extra fields are dropped at every level', () => {
     ],
     maskedCounts: { name: 1, number: 0, amount: 1, email: 2 },
     modelCalled: true,
+    reason: 'too_many_protected_values' as const,
   };
   const extra = { original: 'SECRET' };
   const dirty = {

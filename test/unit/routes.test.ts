@@ -6,6 +6,7 @@ import { createRegistry } from '../../src/auth/registry.ts';
 import { extractPages } from '../../src/ingest/extractPages.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
+import { StubAnswerModel } from '../support/stubModel.ts';
 
 let lines: string[];
 let server: ReturnType<typeof buildServer>;
@@ -17,6 +18,7 @@ beforeEach(() => {
     audit: createAuditLogger((line) => lines.push(line)),
     store: createDocumentStore(),
     extractPages,
+    model: new StubAnswerModel(),
   });
 });
 
@@ -97,14 +99,16 @@ describe('POST /answer', () => {
 
   test.each(['Bearer SECRET-token', 'bearer SECRET-token'])('a valid token passes: %s', async (authorization) => {
     const result = await call({ method: 'POST', url, headers: { authorization } });
-    expectError(result, 501, 'not_implemented');
-    expectAudit(result, { accessDecision: 'allowed', outcome: 'error' });
+    expectError(result, 415, 'unsupported_media_type'); // no body
+    expectAudit(result, { accessDecision: 'not_evaluated', outcome: 'bad_request' });
   });
 
   test.each([
     [400, 'bad_request', json, '{"SECRET'],
     [413, 'payload_too_large', json, `"SECRET${'x'.repeat(2 ** 20)}"`],
+    [400, 'bad_request', json, ''],
     [415, 'unsupported_media_type', { 'content-type': 'text/SECRET' }, 'SECRET'],
+    [415, 'unsupported_media_type', { 'content-type': 'text/plain' }, '{"question":"SECRET"}'],
     [415, 'unsupported_media_type', { 'content-type': 'application/pdf' }, '%PDF-SECRET'],
   ])('%i for a body that cannot be parsed', async (status, error, headers, payload) => {
     const result = await call({ method: 'POST', url, headers: { ...headers, ...auth }, payload });
@@ -143,6 +147,7 @@ test('a failing audit write blocks the response without leaking the error', asyn
     },
     store: createDocumentStore(),
     extractPages,
+    model: new StubAnswerModel(),
   });
   const response = await broken.inject({ method: 'POST', url: '/answer', headers: auth });
   expect(response.statusCode).toBe(500);

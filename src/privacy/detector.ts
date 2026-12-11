@@ -61,7 +61,7 @@ const EMAIL =
 
 const DIGIT_RUN = new RegExp(`${WORD_START}\\p{Nd}{5,}${WORD_END}`, 'gu');
 /** A year or a range of years. */
-const YEAR = /^(?:1[89]\d\d|20\d\d|2100)(?:-(?:1[89]\d\d|20\d\d|2100))?$/;
+export const YEAR = /^(?:1[89]\d\d|20\d\d|2100)(?:-(?:1[89]\d\d|20\d\d|2100))?$/;
 
 const CODES = 'EUR|USD|CZK|GBP|PLN|HUF|CHF|SEK|NOK|DKK|RON|JPY|CNY|CAD|AUD|NZD|Kč|euros?';
 const code = (codes: string) => `(?<![\\p{L}\\p{M}])(?:${codes})(?![\\p{L}\\p{M}])`;
@@ -120,7 +120,8 @@ const LABEL_WORD = new RegExp(
 
 const NOT_A_NAME = new RegExp(`^(?:${TITLES})$|^${LABEL_WORD.source}$`, 'iu');
 
-const OPENERS =
+/** Common first words of a question, which are not names. */
+export const OPENERS =
   'who|what|when|where|why|how|which|whose|whom|did|does|do|is|are|was|were|has|have|had|can|could|should|would';
 const LEADING_OPENERS = new RegExp(`^(?:(?:${OPENERS})\\s+)+`, 'iu');
 const LEADING_NON_NAME = new RegExp(`^(?:${OPENERS}|${TITLES}|approver|approved|by|signed|names?|employee|contact)\\s+`, 'iu');
