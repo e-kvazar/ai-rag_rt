@@ -3,7 +3,7 @@ import type { InjectOptions } from 'fastify';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
 import { createRegistry } from '../../src/auth/registry.ts';
-import { extractPages, type Page } from '../../src/ingest/extractPages.ts';
+import type { Page } from '../../src/ingest/extractPages.ts';
 import { ModelError, type ModelAnswer } from '../../src/llm/model.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore, type DocumentMeta, type DocumentStore } from '../../src/store/documents.ts';
@@ -44,7 +44,7 @@ beforeEach(() => {
     registry: createRegistry(Object.entries(USERS).map(([userId, role]) => ({ userId, role, token: `TOKEN-${userId}` }))),
     audit: createAuditLogger((line) => lines.push(line)),
     store,
-    extractPages,
+    extractPages: async () => [],
     model,
   });
   delivery = store.add(SHARED, fixture('delivery-note')).documentId;
@@ -72,7 +72,7 @@ const post = async (user: User, options: InjectOptions) => {
     durationMs: expect.any(Number),
   });
   expect(body.runId).toMatch(/^run-/);
-  expect(line.replace(/(?:run|doc)-[0-9a-f-]{36}/g, '')).not.toMatch(/TOKEN|Mara|Vale|582931|480|EUR|carton|approve|handling|SECRET/i);
+  expect(line.replace(/(?:run|doc)-[0-9a-f-]{36}|"timestamp":"[^"]*"|"durationMs":\d+/g, '')).not.toMatch(/TOKEN|Mara|Vale|582931|480|EUR|carton|approve|handling|SECRET/i);
   for (const key of ['type', 'runId', 'timestamp', 'userId', 'role', 'action', 'durationMs']) delete audit[key];
   return { status: response.statusCode, body, /** Without the fields every line has. */ audit };
 };

@@ -1,6 +1,6 @@
 import type { Identity } from '../auth/registry.ts';
 import type { Page } from '../ingest/extractPages.ts';
-import { createMatcher, mergeSpans, replaceSpans, type ProtectedValues, type Span } from '../privacy/detector.ts';
+import { createPageMatcher, replaceSpans, type DetectedPage, type ProtectedValues } from '../privacy/detector.ts';
 
 const CHUNK_WORDS = 120;
 const OVERLAP_WORDS = 30;
@@ -26,12 +26,8 @@ export interface IndexedChunk extends Chunk {
   readonly terms: Terms;
 }
 
-export interface ProtectedPage extends Page {
-  readonly spans: readonly Span[];
-}
-
 export interface SearchableDocument {
-  readonly pages: readonly ProtectedPage[];
+  readonly pages: readonly (Page & DetectedPage)[];
   readonly chunks: readonly IndexedChunk[];
   readonly protectedValues: ProtectedValues;
 }
@@ -110,22 +106,18 @@ export function search(
 
 /** The terms of chunks with the values of all `permitted` documents replaced by their type. */
 function createPublicTerms(permitted: readonly SearchableDocument[]): (chunk: IndexedChunk) => Terms {
-  const findKnown = createMatcher({
+  const spansInPage = createPageMatcher({
     names: permitted.flatMap(({ protectedValues }) => protectedValues.names),
     identifiers: permitted.flatMap(({ protectedValues }) => protectedValues.identifiers),
   });
-  const pages = new Map(
-    permitted.flatMap((document) =>
-      document.chunks.map((chunk) => [chunk, document.pages.find((page) => page.pageNumber === chunk.page)!] as const),
+  const sources = new Map(
+    permitted.flatMap(({ chunks, pages }) =>
+      chunks.map((chunk) => [chunk, pages.find((page) => page.pageNumber === chunk.page)!] as const),
     ),
   );
-  const pageSpans = new Map<ProtectedPage, Span[]>();
   return (chunk) => {
-    const page = pages.get(chunk)!;
-    // As in pseudonymize, so that only what stays readable in an excerpt can be found.
-    const spans = pageSpans.get(page) ?? mergeSpans([...page.spans, ...findKnown(page.text)]);
-    pageSpans.set(page, spans);
-    return countTerms(replaceSpans(page.text, spans, chunk.start, chunk.end, ({ type }) => ` ${type} `));
+    const page = sources.get(chunk)!;
+    return countTerms(replaceSpans(page.text, spansInPage(page), chunk.start, chunk.end, ({ type }) => ` ${type} `));
   };
 }
 

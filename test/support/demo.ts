@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import type { AuditLogger } from '../../src/audit/logger.ts';
 import { createRegistry, parseUsers } from '../../src/auth/registry.ts';
-import type { ExtractPages, Page } from '../../src/ingest/extractPages.ts';
+import { createExtractPages, type ExtractPages, type Page } from '../../src/ingest/extractPages.ts';
 import type { AnswerModel, ModelAnswer } from '../../src/llm/model.ts';
 import { createOpenAIModel } from '../../src/llm/openaiModel.ts';
 import { buildServer } from '../../src/server.ts';
@@ -142,4 +143,35 @@ export function openAIModel(override: () => Response | undefined = () => undefin
   };
   const model = createOpenAIModel({ baseURL: 'http://model.test/v1', apiKey: API_KEY, model: 'model-1', fetch });
   return { model, requests };
+}
+
+const PDF_DIR = new URL('../../pdf/', import.meta.url);
+
+/**
+ * The real demo PDFs with the real extractor. The OCR is fake: it returns the fixture text of
+ * the page it is shown, which it recognizes by its rendered image (the pages arrive in any order).
+ * `beforeOcr` runs before every real OCR call.
+ * Undefined if pdf/ is missing.
+ */
+export async function realFiles(beforeOcr: () => void = () => {}): Promise<DemoFiles | undefined> {
+  if (!existsSync(new URL('delivery-note.pdf', PDF_DIR)) || !existsSync(new URL('review-note.pdf', PDF_DIR))) {
+    return undefined;
+  }
+  const delivery = readFileSync(new URL('delivery-note.pdf', PDF_DIR));
+  const review = readFileSync(new URL('review-note.pdf', PDF_DIR));
+  const hash = (png: Buffer) => createHash('sha256').update(png).digest('hex');
+  // Pass 1 labels every rendered page by its hash, pass 2 answers with the fixture text.
+  const labelled = await createExtractPages({ ocr: async (png) => hash(png) })(delivery);
+  const fixture = fixturePages('delivery-note');
+  const textOf = new Map(labelled.map(({ text }, i) => [text, fixture[i]!.text]));
+  return {
+    delivery,
+    review,
+    extractPages: createExtractPages({
+      ocr: async (png) => {
+        beforeOcr(); // a test makes the OCR fail by throwing here
+        return textOf.get(hash(png)) ?? '';
+      },
+    }),
+  };
 }

@@ -1,7 +1,8 @@
 import { createAuditLogger } from './audit/logger.ts';
 import { createRegistry } from './auth/registry.ts';
 import { loadConfig, type Config } from './config.ts';
-import { extractPages } from './ingest/extractPages.ts';
+import { createExtractPages } from './ingest/extractPages.ts';
+import { createOcr } from './llm/ocr.ts';
 import { createOpenAIModel } from './llm/openaiModel.ts';
 import { buildServer } from './server.ts';
 import { createDocumentStore } from './store/documents.ts';
@@ -29,7 +30,9 @@ const server = buildServer({
   registry: createRegistry(config.DEMO_USERS_JSON),
   audit: createAuditLogger(),
   store: createDocumentStore(),
-  extractPages,
+  extractPages: createExtractPages({
+    ocr: createOcr({ baseURL: config.OPENAI_BASE_URL, apiKey: config.OPENAI_API_KEY, model: config.OCR_MODEL }),
+  }),
   model: createOpenAIModel({
     baseURL: config.OPENAI_BASE_URL,
     apiKey: config.OPENAI_API_KEY,

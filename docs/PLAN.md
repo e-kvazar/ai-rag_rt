@@ -122,18 +122,21 @@ the upload route uses a placeholder `extractPages()`.
 - **Done when:** `npm test` green.
 
 ## Phase 8 — Ingestion (uses `pdf/`)
-- [ ] Per-page text extraction (pdfjs-dist), usable-text check (SPEC §4)
-- [ ] Render non-text pages to PNG, OCR via `paddleocr-vl-1.6` (or local engine), limited concurrency
-- [ ] Empty OCR output → empty page, upload still succeeds (SPEC §4)
-- [ ] Mixed PDF: `california-citrus-rotterdam.pdf` p.1 OCR, p.6 text
-- [ ] Upload all 12 PDFs; tune detector rules to real wording
-      (known over-masking: "U.S. Department" is taken for a name, so "Department" is masked
-      everywhere; also "Oranges", "Agriculture", "Foreign")
-- [ ] Run the detector on the real OCR output: Markdown or table marks between a label and its
+- [x] Per-page text extraction (pdfjs-dist), usable-text check (SPEC §4)
+- [x] Render non-text pages to PNG, OCR via `paddleocr-vl-1.6` (or local engine), limited concurrency
+- [x] Empty OCR output → empty page, upload still succeeds (SPEC §4)
+- [x] Guards against invented OCR text (blank page, cut-off reply, non-Latin reply); count logged;
+      test: both delivery-note pages are still OCR'd
+- [x] Mixed PDF: `california-citrus-rotterdam.pdf` p.1 OCR, p.6 text
+- [x] Upload all 12 PDFs. Over-masking reduced without unmasking any full name: `U.S. Department`
+      and the like are not names, and ordinary words are not masked on their own (D14)
+- [x] Operator search still works despite over-masking: questions with "Ship", "Fruits",
+      "Temperatures" find the right chunks, and the 1894–1898 question works as op-101
+- [x] Run the detector on the real OCR output: Markdown or table marks between a label and its
       value (`**Approver:** Mara Vale`) would hide the value
-- [ ] Phase 7's output test also runs the real extractor, including on a broken PDF: PDF and OCR
+- [x] Phase 7's output test also runs the real extractor, including on a broken PDF: PDF and OCR
       libraries often print warnings
-- [ ] Phase 7's full HTTP flow also runs on the real PDFs in `pdf/` (skipped if missing)
+- [x] Phase 7's full HTTP flow also runs on the real PDFs in `pdf/` (skipped if missing)
 - **Done when:** all 12 index; demo answers match the demo section of `docs/ASSIGNMENT.md`.
 
 ## Phase 9 — Submission

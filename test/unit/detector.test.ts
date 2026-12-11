@@ -218,7 +218,7 @@ test('mergeSpans: the longest span decides the type, and no edge is left out', (
 
 test('a page list yields the document values', () => {
   const { pages, values } = detectDocument([{ text: 'Approver: Mara Vale' }, { text: 'Ref AB-12. Mara Vale' }]);
-  expect(values).toEqual({ names: ['Mara Vale'], identifiers: ['AB-12'] });
+  expect(values).toEqual({ names: ['Mara Vale'], identifiers: ['AB-12'], commonWords: new Set() });
   expect(pages[1]?.spans).toHaveLength(2);
 });
 
@@ -307,4 +307,35 @@ test.each(['by A, ', 'by Mara and ', 'By, ', 'Mara, '])('long lists stay linear:
   const start = performance.now();
   detectText(`by ${item.repeat(100_000)}`);
   expect(performance.now() - start).toBeLessThan(3000);
+});
+
+describe('a word that its document also uses in lowercase is not masked on its own (D14)', () => {
+  test.each([
+    ['see B. Oranges. Oranges and oranges', 'see <name:B. Oranges>. Oranges and oranges'],
+    ['by G. L. Vale. Vale. In the vale', 'by <name:G. L. Vale>. Vale. In the vale'], // the accepted exception
+    // Not evidence of an ordinary word:
+    ['by G. L. Vale. Vale. g. l. vale', 'by <name:G. L. Vale>. <name:Vale>. <name:g. l. vale>'],
+    ['by G. L. Vale. Vale. g.l.vale@x.cz', 'by <name:G. L. Vale>. <name:Vale>. <email:g.l.vale@x.cz>'],
+    ['by G. L. Vale. Vale. vale.example.com', 'by <name:G. L. Vale>. <name:Vale>. vale.example.com'],
+    ['by G. L. Vale. Vale. /home/vale', 'by <name:G. L. Vale>. <name:Vale>. /home/vale'],
+    ['by G. L. Vale. Vale. inter-\nvale', 'by <name:G. L. Vale>. <name:Vale>. inter-\nvale'],
+    ['by G. L. Vale. Vale and VALE', 'by <name:G. L. Vale>. <name:Vale> and <name:VALE>'],
+    // Full names are never shown, in any form:
+    ['Approver: Grace Brown. Brown, Grace. A grace period, brown sugar', 'Approver: <name:Grace Brown>. <name:Brown>, <name:Grace>. A grace period, brown sugar'],
+    ['Approver: Grace Brown. Grace Anne Brown. A grace period, brown sugar', 'Approver: <name:Grace Brown>. <name:Grace> Anne <name:Brown>. A grace period, brown sugar'],
+    ['Approver: Jan van der Berg. Jan Berg. jan, berg', 'Approver: <name:Jan van der Berg>. <name:Jan> <name:Berg>. jan, berg'],
+  ])('%s', (text, expected) => {
+    expect(marked(text)).toBe(expected);
+  });
+});
+
+test.each([
+  ['U.S. Department of Agriculture. The Department', 'U.S. Department of Agriculture. The Department'],
+  ['the U. S. DEPT. of', 'the U. S. DEPT. of'],
+  ['U.S. Government Printing', 'U.S. Government Printing'],
+  ['U. S. Grant', '<name:U. S. Grant>'],
+  ['Approver: U.S. Department', 'Approver: <name:U.S. Department>'],
+  ['U.S. Departmentson', '<name:U.S. Departmentson>'],
+])('US agencies are not names: %s', (text, expected) => {
+  expect(marked(text)).toBe(expected);
 });

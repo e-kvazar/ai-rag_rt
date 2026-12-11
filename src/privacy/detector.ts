@@ -13,6 +13,8 @@ export interface Span {
 export interface ProtectedValues {
   readonly names: readonly string[];
   readonly identifiers: readonly string[];
+  /** The words that the document also uses in lowercase: a surname among them is an ordinary word. */
+  readonly commonWords?: ReadonlySet<string>;
 }
 
 export interface Detection extends ProtectedValues {
@@ -99,8 +101,8 @@ const NAME =
   `${NAME_WORD}${WORD_END}|${JOINED_NAME})`;
 /** A list item of one word is not masked, but must not hide the names after it: Mara, Jan Vale. */
 const SINGLE_WORD = `(${NAME_WORD})${WORD_END}(?=${HS}{0,10}(?:[,&]|${AND}))`;
-// A name may sit on the line below its label only if the label ends with a colon.
-const LABEL_GAP = `^(?:${HS}{0,40}(?::${HS}{0,40}(?:\\r?\\n)?|-|${HS}(?:is|was)${WORD_END}))?${HS}{0,40}`;
+// A name may sit below its label (OCR separates blocks with blank lines) only if the label ends with a colon.
+const LABEL_GAP = `^(?:${HS}{0,40}(?::${HS}{0,40}(?:\\r?\\n${HS}{0,10}){0,3}|-|${HS}(?:is|was)${WORD_END}))?${HS}{0,40}`;
 const LIST_GAP = `^${HS}{0,10}(?:,${HS}{0,10}(?:${AND}|&)?|${AND}|&)${HS}{0,10}(?:\\r?\\n${HS}{0,10})?`;
 const FIRST_ITEM = { name: new RegExp(LABEL_GAP + NAME, 'u'), single: new RegExp(LABEL_GAP + SINGLE_WORD, 'u') };
 const NEXT_ITEM = { name: new RegExp(LIST_GAP + NAME, 'u'), single: new RegExp(LIST_GAP + SINGLE_WORD, 'u') };
@@ -111,6 +113,8 @@ const NAME_WITH_INITIALS = new RegExp(
     `${HS}{0,3}${NAME_PARTICLES}(?=\\p{Lu}[\\p{L}\\p{M}])${CAPITALIZED}${WORD_END}`,
   'gu',
 );
+/** Looks like initials and a surname, but never is. */
+const US_AGENCY = /^(?:the\s+)?U\.\s?S\.\s*(?:department|dept|government|agriculture)$/iu;
 /** Where a name ends when the next label follows on the same line. */
 const LABEL_WORD = new RegExp(
   `${WORD_START}(?:approvers?|approved|by|signed|names?|employees?|contacts?|prepared|reviewed|` +
@@ -134,7 +138,7 @@ const SENTENCE_START = /(?:^|[.?!:])[^\p{L}\p{Nd}]*$/u;
 const ID_PUNCTUATION = `(?:${HS}|[#()+=-]){0,40}`;
 const AFTER_ID_LABEL = new RegExp(
   `^(?:${HS}{0,3}(?:no|nr|num|number|code)${WORD_END}\\.?)?(?:${HS}{1,3}(?:is|was)${WORD_END})?` +
-    `${ID_PUNCTUATION}(?::${HS}{0,40}(?:\\r?\\n)?${ID_PUNCTUATION})?`,
+    `${ID_PUNCTUATION}(?::${HS}{0,40}(?:\\r?\\n${HS}{0,10}){0,3}${ID_PUNCTUATION})?`,
   'iu',
 );
 const ID_TOKEN =
@@ -251,6 +255,7 @@ export function detectText(text: string): Detection {
     }
   }
   for (const m of text.matchAll(NAME_WITH_INITIALS)) {
+    if (US_AGENCY.test(m[0])) continue;
     const skipped = LEADING_NON_NAME.exec(m[0])?.[0].length ?? 0;
     addName(m.index + skipped, m[0].slice(skipped));
   }
@@ -290,7 +295,12 @@ export interface DetectedPage {
   readonly text: string;
   readonly spans: readonly Span[];
   /** The document the page belongs to, shared by all its pages. */
-  readonly document: { readonly names: readonly string[]; readonly texts: readonly string[] };
+  readonly document: {
+    readonly names: readonly string[];
+    readonly texts: readonly string[];
+    /** The texts without the values that were found in them. */
+    readonly unprotected: readonly string[];
+  };
 }
 
 /** Detects on whole pages, then finds every other occurrence of the document's own values. */
@@ -298,20 +308,63 @@ export function detectDocument<P extends { readonly text: string }>(
   pages: readonly P[],
 ): { pages: (P & DetectedPage)[]; values: ProtectedValues } {
   const found = pages.map((page) => detectText(page.text));
-  const values = {
-    names: [...new Set(found.flatMap((page) => page.names))],
-    identifiers: [...new Set(found.flatMap((page) => page.identifiers))],
-  };
+  const names = [...new Set(found.flatMap((page) => page.names))];
+  const identifiers = [...new Set(found.flatMap((page) => page.identifiers))];
+  const findFull = createMatcher({ names: [], identifiers }, names);
+  const unprotected = pages.map(({ text }, i) =>
+    withoutSpans(text, mergeSpans([...(found[i]?.spans ?? []), ...findFull(text)])),
+  );
+  const commonWords = lowercaseWords(unprotected);
+  const values = { names, identifiers, commonWords };
   const findKnown = createMatcher(values);
-  const document = { names: values.names, texts: pages.map((page) => page.text) };
+  const document = { names, texts: pages.map((page) => page.text), unprotected };
   return {
     pages: pages.map((page, i) => ({
       ...page,
-      spans: mergeSpans([...(found[i]?.spans ?? []), ...findKnown(page.text)]),
+      spans: mergeSpans([...(found[i]?.spans ?? []), ...findKnown(page.text, commonWords)]),
       document,
     })),
     values,
   };
+}
+
+/**
+ * Everything to mask in a page: what its own document's rules found, and the `known` values of
+ * other documents. Used for both what the model reads and what an operator's search reads, so
+ * that they never differ.
+ */
+export function createPageMatcher(
+  known: ProtectedValues,
+  fullNamesOnly: readonly string[] = [],
+): (page: DetectedPage) => Span[] {
+  const findKnown = createMatcher(known, fullNamesOnly);
+  const findFullNames = createMatcher({ names: [], identifiers: [] }, [...known.names, ...fullNamesOnly]);
+  const commonWords = new Map<DetectedPage['document'], ReadonlySet<string>>();
+  const pageSpans = new Map<DetectedPage, Span[]>();
+
+  return (page) => {
+    let spans = pageSpans.get(page);
+    if (!spans) {
+      const { document } = page;
+      let common = commonWords.get(document);
+      if (!common) {
+        // Again, as "mara vale" may be a name that only another document has identified.
+        common = lowercaseWords(document.unprotected.map((text) => withoutSpans(text, mergeSpans(findFullNames(text)))));
+        commonWords.set(document, common);
+      }
+      spans = mergeSpans([...page.spans, ...findKnown(page.text, common)]);
+      pageSpans.set(page, spans);
+    }
+    return spans;
+  };
+}
+
+function withoutSpans(text: string, spans: readonly Span[]): string {
+  return replaceSpans(text, spans, 0, text.length, () => ' ');
+}
+
+function lowercaseWords(texts: readonly string[]): Set<string> {
+  return new Set(texts.flatMap((text) => text.match(LOWERCASE_WORD) ?? []));
 }
 
 /** A trie over the letters and digits of the values, so a space inside a name is optional. */
@@ -319,17 +372,20 @@ interface Node {
   readonly next: Map<string, Node>;
   isName?: boolean;
   isNamePart?: boolean;
+  /** Part of a name with several parts, such as Mara in Mara Vale. */
+  isAlwaysMasked?: boolean;
   identifiers?: Set<string>;
 }
 
 /**
  * Finds every occurrence of known values, however many there are, in one pass over the text.
- * `fullNamesOnly` are names whose single words are not matched.
+ * `fullNamesOnly` are names whose single words are not matched. Nor is a single word among the
+ * `commonWords` of the document that the text is from.
  */
 export function createMatcher(
   values: ProtectedValues,
   fullNamesOnly: readonly string[] = [],
-): (text: string) => Span[] {
+): (text: string, commonWords?: ReadonlySet<string>) => Span[] {
   const root: Node = { next: new Map() };
   const nodeFor = (value: string): Node => {
     let node = root;
@@ -341,17 +397,26 @@ export function createMatcher(
     return node;
   };
   for (const name of [...values.names, ...fullNamesOnly]) nodeFor(name).isName = true;
-  for (const name of values.names) for (const part of namePartsOf(name)) nodeFor(part).isNamePart = true;
+  for (const name of values.names) {
+    const parts = new Set(namePartsOf(name));
+    for (const part of parts) {
+      const node = nodeFor(part);
+      node.isNamePart = true;
+      // Otherwise "Vale, Mara" would show a full name if the document also had both in lowercase.
+      if (parts.size > 1) node.isAlwaysMasked = true;
+    }
+  }
   for (const id of values.identifiers) (nodeFor(id).identifiers ??= new Set()).add(looseForm(id));
 
-  const typeOf = (node: Node, value: string): ProtectedType | undefined => {
+  const typeOf = (node: Node, value: string, commonWords?: ReadonlySet<string>): ProtectedType | undefined => {
     if (node.identifiers?.has(looseForm(value))) return 'number';
     if (node.isName && /^[\p{L}\p{M}\p{Nd}\s.,'-]+$/u.test(value)) return 'name';
-    if (node.isNamePart && /^\p{Lu}[\p{L}\p{M}\p{Nd}]*$/u.test(value)) return 'name';
+    const isCommon = !node.isAlwaysMasked && commonWords?.has(value.toLowerCase());
+    if (node.isNamePart && !isCommon && /^\p{Lu}[\p{L}\p{M}\p{Nd}]*$/u.test(value)) return 'name';
     return undefined;
   };
 
-  return (text) => {
+  return (text, commonWords) => {
     const spans: Span[] = [];
     let partial: { node: Node; start: number }[] = [];
     for (const { 0: word, index } of text.matchAll(WORD)) {
@@ -360,7 +425,7 @@ export function createMatcher(
       partial = [...partial, { node: root, start: index }].flatMap(({ node, start }) => {
         const next = walk(node, lower);
         if (!next) return [];
-        const type = typeOf(next, text.slice(start, end));
+        const type = typeOf(next, text.slice(start, end), commonWords);
         if (type) spans.push({ start, end, type });
         return [{ node: next, start }];
       });
@@ -422,6 +487,9 @@ export function replaceSpans(
   }
   return result + text.slice(position, end);
 }
+
+/** Not part of an address (vale.example.com, /vale/) or the rest of a hyphenated word (inter-⏎vale). */
+const LOWERCASE_WORD = /(?<!-\s{1,3})(?<![\p{L}\p{M}\p{Nd}@/_.-])\p{Ll}[\p{Ll}\p{M}]+(?![\p{L}\p{M}\p{Nd}@/_-]|\.[\p{L}\p{Nd}])/gu;
 
 const WORD = /[\p{L}\p{M}\p{Nd}]+/gu;
 

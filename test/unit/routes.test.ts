@@ -3,7 +3,6 @@ import type { InjectOptions } from 'fastify';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
 import { createRegistry } from '../../src/auth/registry.ts';
-import { extractPages } from '../../src/ingest/extractPages.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
@@ -17,7 +16,7 @@ beforeEach(() => {
     registry: createRegistry([{ userId: 'op-101', role: 'operator', token: 'SECRET-token' }]),
     audit: createAuditLogger((line) => lines.push(line)),
     store: createDocumentStore(),
-    extractPages,
+    extractPages: async () => [],
     model: new StubAnswerModel(),
   });
 });
@@ -146,7 +145,7 @@ test('a failing audit write blocks the response without leaking the error', asyn
       },
     },
     store: createDocumentStore(),
-    extractPages,
+    extractPages: async () => [],
     model: new StubAnswerModel(),
   });
   const response = await broken.inject({ method: 'POST', url: '/answer', headers: auth });

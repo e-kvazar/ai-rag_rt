@@ -5,7 +5,7 @@ import { canUpload } from './access/policy.ts';
 import { answerQuestion } from './answer/service.ts';
 import type { AuditEntry, AuditLogger, RequestEntry } from './audit/logger.ts';
 import { parseBearer, type Identity, type Registry } from './auth/registry.ts';
-import { NotImplementedError, type ExtractPages, type Page } from './ingest/extractPages.ts';
+import type { ExtractPages } from './ingest/extractPages.ts';
 import type { AnswerModel } from './llm/model.ts';
 import type { DocumentStore } from './store/documents.ts';
 
@@ -144,22 +144,18 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     }
 
     request.auditResult = { accessDecision: 'allowed', outcome: 'error' };
-    let pages: Page[];
-    try {
-      pages = await extractPages(body);
-    } catch (error) {
-      // The error itself is dropped: its message could quote the document.
-      return error instanceof NotImplementedError
-        ? send(request, reply, 501, 'not_implemented')
-        : send(request, reply, 422, 'ingestion_failed');
-    }
-
     const { visibility, allowedUserId } = uploadQuery.parse(request.query);
-    const { documentId } = store.add(
-      { visibility, allowedUserIds: allowedUserId, uploadedBy: user.userId },
-      pages,
-    );
-    request.auditResult = { accessDecision: 'allowed', outcome: 'indexed', documentIds: [documentId] };
+    let documentId: string;
+    let discardedPages: number;
+    try {
+      const pages = await extractPages(body);
+      discardedPages = pages.filter((page) => page.discarded).length;
+      ({ documentId } = store.add({ visibility, allowedUserIds: allowedUserId, uploadedBy: user.userId }, pages));
+    } catch {
+      // The error itself is dropped: its message could quote the document.
+      return send(request, reply, 422, 'ingestion_failed');
+    }
+    request.auditResult = { accessDecision: 'allowed', outcome: 'indexed', documentIds: [documentId], discardedPages };
     return reply.code(201).send({ documentId });
   }
 

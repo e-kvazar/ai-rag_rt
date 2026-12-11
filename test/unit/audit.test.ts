@@ -38,6 +38,7 @@ test('extra fields are dropped at every level', () => {
   const full = {
     ...minimal,
     documentIds: ['doc-1'],
+    discardedPages: 2,
     citedPages: [{ documentId: 'doc-1', page: 1 }],
     restored: [
       { placeholder: '[amount-1]', documentId: 'doc-1', page: 1 },

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
 import { createRegistry } from '../../src/auth/registry.ts';
-import { extractPages, type Page } from '../../src/ingest/extractPages.ts';
+import type { Page } from '../../src/ingest/extractPages.ts';
 import type { ModelAnswer } from '../../src/llm/model.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
@@ -29,7 +29,7 @@ beforeEach(() => {
     registry: createRegistry(Object.entries(ROLES).map(([userId, role]) => ({ userId, role, token: `T-${userId}` }))),
     audit: createAuditLogger((l) => lines.push(l)),
     store,
-    extractPages,
+    extractPages: async () => [],
     model,
   });
   delivery = store.add({ visibility: 'shared', allowedUserIds: [], uploadedBy: 'rev-201' }, fixture('delivery-note')).documentId;

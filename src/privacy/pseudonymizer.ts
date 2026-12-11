@@ -2,6 +2,7 @@ import type { Identity } from '../auth/registry.ts';
 import {
   collapseSpace,
   createMatcher,
+  createPageMatcher,
   detectQuestionNames,
   detectText,
   identifierKey,
@@ -82,9 +83,17 @@ export function detectQuestion(question: string, permitted: readonly ProtectedVa
   const unknownNames = detectQuestionNames(text, knownNames);
   const questionNames = [...detected.names, ...fullNamesIn(unknownNames)];
   // In pages the whole sequence is looked for too, so that no word of it stays readable.
-  const findInPage = createMatcher(known, [...questionNames, ...fullNamesIn(detectQuestionNames(text))]);
-  const spans = mergeSpans([...detected.spans, ...unknownNames, ...createMatcher(known, questionNames)(text)]);
-  return { text, spans, findInPage };
+  const spansInPage = createPageMatcher(known, [...questionNames, ...fullNamesIn(detectQuestionNames(text))]);
+  // A name part is an ordinary word here only if it is one in every document that has such a name.
+  const parts = permitted.map((values) => ({ values, parts: new Set(values.names.flatMap(namePartsOf)) }));
+  const commonWords = new Set(
+    names
+      .flatMap(namePartsOf)
+      .filter((part) => parts.every((item) => !item.parts.has(part) || item.values.commonWords?.has(part))),
+  );
+  const findInQuestion = createMatcher(known, questionNames);
+  const spans = mergeSpans([...detected.spans, ...unknownNames, ...findInQuestion(text, commonWords)]);
+  return { text, spans, spansInPage };
 }
 
 /**
@@ -172,15 +181,14 @@ export function pseudonymize(
     return { masked: masked as MaskedText, replacements };
   }
 
-  const { text: asked, spans: questionSpans, findInPage } = detectQuestion(question, permitted);
+  const { text: asked, spans: questionSpans, spansInPage } = detectQuestion(question, permitted);
 
-  const pageSpans = new Map<Excerpt['page'], Span[]>();
   // Excerpts come first: otherwise the numbers would reveal which guess in a question matched.
-  const maskedExcerpts = excerpts.map(({ page, start, end }, i) => {
-    const spans = pageSpans.get(page) ?? mergeSpans([...page.spans, ...findInPage(page.text)]);
-    pageSpans.set(page, spans);
-    return { ...mask(page.text, spans, start, end, { excerpt: i, document: page.document }), page, start };
-  });
+  const maskedExcerpts = excerpts.map(({ page, start, end }, i) => ({
+    ...mask(page.text, spansInPage(page), start, end, { excerpt: i, document: page.document }),
+    page,
+    start,
+  }));
   const maskedQuestion = mask(asked, questionSpans, 0, asked.length).masked;
 
   return {

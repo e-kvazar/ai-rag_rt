@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'vitest';
-import { chunkDocument, indexDocument, search, tokenize, type ProtectedPage } from '../../src/search/bm25.ts';
+import type { Page } from '../../src/ingest/extractPages.ts';
+import type { DetectedPage } from '../../src/privacy/detector.ts';
+import { chunkDocument, indexDocument, search, tokenize } from '../../src/search/bm25.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 
-const pages = (...texts: string[]): ProtectedPage[] => texts.map((text, i) => ({ pageNumber: i + 1, text, source: 'text', spans: [] }));
+const pages = (...texts: string[]): (Page & DetectedPage)[] =>
+  texts.map((text, i) => ({ pageNumber: i + 1, text, source: 'text', spans: [], document: { names: [], texts, unprotected: texts } }));
 const REV = { role: 'reviewer' } as const;
 const doc = (id: string, ...texts: string[]) => ({ pages: pages(...texts), chunks: indexDocument(id, pages(...texts)), protectedValues: { names: [], identifiers: [] } });
 

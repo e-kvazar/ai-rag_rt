@@ -3,7 +3,7 @@ import type { InjectOptions } from 'fastify';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
 import { createRegistry } from '../../src/auth/registry.ts';
-import { extractPages as placeholder, type ExtractPages } from '../../src/ingest/extractPages.ts';
+import type { ExtractPages } from '../../src/ingest/extractPages.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore, type DocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
@@ -93,6 +93,7 @@ test('201 stores the document', async () => {
     accessDecision: 'allowed',
     outcome: 'indexed',
     documentIds: [body.documentId],
+    discardedPages: 0,
   });
 });
 
@@ -183,18 +184,12 @@ test('durationMs measures the time taken', async () => {
   expect(JSON.parse(lines[0] ?? '').durationMs).toBeGreaterThanOrEqual(45);
 });
 
-test('501 from the placeholder extractPages', async () => {
-  extractPages.mockImplementation(placeholder);
-  const response = await post(SHARED);
-  expectRejected(response, 501, 'not_implemented', REVIEWER, { accessDecision: 'allowed', outcome: 'error' });
-});
-
-test('an unexpected error is a 500 audited as an error', async () => {
+test('an error in the store is a 422 too, without the cause', async () => {
   store.add = () => {
     throw new Error('SECRET');
   };
   const response = await post(SHARED);
-  expectRejected(response, 500, 'internal_error', REVIEWER, { accessDecision: 'allowed', outcome: 'error' });
+  expectRejected(response, 422, 'ingestion_failed', REVIEWER, { accessDecision: 'allowed', outcome: 'error' });
 });
 
 test('an outcome nobody set is audited as an error', async () => {

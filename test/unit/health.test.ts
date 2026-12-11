@@ -1,7 +1,6 @@
 import { expect, test } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
 import { createRegistry } from '../../src/auth/registry.ts';
-import { extractPages } from '../../src/ingest/extractPages.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
@@ -12,7 +11,7 @@ test('GET /health returns ok without a token and is not audited', async () => {
     registry: createRegistry([]),
     audit: createAuditLogger((line) => lines.push(line)),
     store: createDocumentStore(),
-    extractPages,
+    extractPages: async () => [],
     model: new StubAnswerModel(),
   });
   const response = await server.inject({ method: 'GET', url: '/health' });

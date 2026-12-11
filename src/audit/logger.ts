@@ -29,6 +29,7 @@ export type RequestEntry = Identity & {
   restored?: ({ placeholder: string } & (PageRef | { source: 'question' }))[];
   maskedCounts?: Record<ProtectedType, number>;
   modelCalled?: boolean;
+  discardedPages?: number;
   reason?: 'too_many_protected_values';
 };
 
@@ -76,6 +77,7 @@ function auditLine(entry: AuditEntry): object {
       email: maskedCounts.email,
     },
     modelCalled: entry.modelCalled,
+    discardedPages: entry.discardedPages,
     reason: entry.reason,
   };
 }

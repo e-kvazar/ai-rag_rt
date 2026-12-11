@@ -14,10 +14,12 @@ import {
   API_KEY,
   CANARY,
   demoModel,
+  type DemoFiles,
   FIXTURE_FILES,
   fixturePages,
   openAIModel,
   QUESTIONS,
+  realFiles,
   startDemo,
   USERS,
   type UserId,
@@ -26,8 +28,10 @@ import { StubAnswerModel } from './support/stubModel.ts';
 
 const PROTECTED = /mara|vale|582931|480/i;
 
-// Phase 8: add the real PDFs with the real extractor as a second row.
-describe.each([['text fixtures', FIXTURE_FILES]])('demo with %s', (_, files) => {
+const real = await realFiles(); // undefined if pdf/ is missing: then only the fixtures run
+const rows: [string, DemoFiles][] = [['text fixtures', FIXTURE_FILES]];
+if (real) rows.push(['real PDFs', real]);
+describe.each(rows)('demo with %s', (_, files) => {
   let auditLines: string[];
   let demo: Awaited<ReturnType<typeof startDemo>>;
   const audit = createAuditLogger((line) => auditLines.push(line));
@@ -235,6 +239,7 @@ describe('audit log: everything a real process prints', () => {
         .optional(),
       maskedCounts: z.strictObject({ name: count, number: count, amount: count, email: count }).optional(),
       modelCalled: z.boolean().optional(),
+      discardedPages: count.optional(),
       reason: z.literal('too_many_protected_values').optional(),
     }),
   ]);
@@ -288,6 +293,8 @@ describe('audit log: everything a real process prints', () => {
       [400, 'rev-201', 'answer', 'not_evaluated', 'bad_request'],
       [400, 'rev-201', 'upload', 'not_evaluated', 'bad_request'],
       [422, 'rev-201', 'upload', 'allowed', 'error'],
+      [422, 'rev-201', 'upload', 'allowed', 'error'],
+      ...(real ? [[422, 'rev-201', 'upload', 'allowed', 'error']] : []),
       [502, 'rev-201', 'answer', 'allowed', 'error'],
       [502, 'rev-201', 'answer', 'allowed', 'error'],
       [502, 'rev-201', 'answer', 'allowed', 'error'],

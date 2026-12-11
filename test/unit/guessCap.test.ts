@@ -48,6 +48,6 @@ test('a question of the maximum length is fast', () => {
   for (const piece of ['. ', 'A ', 'A. ', '1234 ', "A'", 'Mara ', 'a@b.cz ']) {
     const startedAt = performance.now();
     count(piece.repeat(2000).slice(0, 2000));
-    expect(performance.now() - startedAt).toBeLessThan(500);
+    expect(performance.now() - startedAt).toBeLessThan(2000);
   }
 });

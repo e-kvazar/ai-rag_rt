@@ -212,7 +212,7 @@ describe('restore', () => {
   test('a restored value is not expanded again, and $ has no special meaning', () => {
     const page = {
       text: 'X [amount-1] $& EUR 480',
-      document: { names: [], texts: [] },
+      document: { names: [], texts: [], unprotected: [] },
       spans: [{ start: 0, end: 15, type: 'name' }, { start: 16, end: 23, type: 'amount' }],
     } as const;
     const masked = pseudonymize('q', [whole(page)], []);
@@ -308,4 +308,27 @@ test('a quote longer than its excerpt is refused, not thrown as an error', () =>
   const page = detectDocument([{ text: 'Mara Vale' }]).pages[0]!;
   const result = pseudonymize('', [{ page, start: 0, end: 9 }], []);
   expect(result.quote(0, 'word '.repeat(50_000), { role: 'reviewer' })).toBeUndefined();
+});
+
+describe('ordinary words (D14)', () => {
+  const ask = (question: string, ...texts: string[]) => {
+    const documents = texts.map((text) => load(text));
+    return pseudonymize(question, documents.map(({ pages }) => whole(pages[0]!)), documents.map(({ values }) => values));
+  };
+
+  test('only the document that uses the word in lowercase shows it', () => {
+    const { excerpts } = ask('q', 'by G. L. Vale', 'Vale left the vale', 'Vale left');
+    expect(excerpts.slice(1)).toEqual(['Vale left the vale', '[name-2] left']);
+  });
+
+  test('a lowercase full name that only another document has identified is no evidence', () => {
+    expect(ask('q', 'by G. L. Vale', 'Vale left. g. l. vale').excerpts[1]).toBe('[name-1] left. [name-1]');
+  });
+
+  test('in a question it is readable only if it is an ordinary word in every document with such a name', () => {
+    expect(ask('Did Vale leave?', 'by G. L. Vale in the vale').question).toBe('Did Vale leave?');
+    expect(ask('Did Vale leave?', 'by G. L. Vale in the vale', 'by T. Vale').question).toMatch(/^Did \[name-\d\] leave\?$/);
+    expect(ask('Did Mara Vale leave?', 'Approver: Mara Vale in the vale').question).toBe('Did [name-1] leave?');
+    expect(ask('Did Vale leave?', 'Approver: Mara Vale in the vale').question).toBe('Did [name-1] leave?');
+  });
 });

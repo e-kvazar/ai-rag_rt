@@ -25,9 +25,10 @@ privacy surface. Questions in scope are keyword-friendly (years, labels, amounts
 **Why:** a 403 would confirm the document exists.
  
 ## D4 — Hosted OCR receives raw page images
-**Decision:** (to confirm in phase 8)
-**Why / trade-off:** explicitly allowed by the assignment; a local engine would keep
-scans inside the container at the cost of OCR quality and image size.
+**Decision:** pages without usable text go to the hosted `paddleocr-vl-1.6`.
+**Why:** explicitly allowed by the assignment, and it reads scans well.
+**Trade-off:** the OCR model sees unmasked page images; the answer model never sees unmasked
+text. Local Tesseract would keep scans inside the container, at lower quality.
 
 ## D5 — All currency amounts are masked, including public prices
 **Context:** the dataset PDFs contain public figures such as `$530,000`; nothing in the
@@ -61,8 +62,10 @@ and an upload whose audit write fails returns 500 although the document is alrea
   placeholder for repeated values, so a correct guess shares the excerpt's one. Listing
   several guesses in one question checks them all at once.
   The faster routes, search hits and placeholder numbering, are closed (SPEC §5, §6).
+- A table with its labels in a header row and the values in the row below: names and short
+  identifiers in it are not detected. Nor are they on a single letter-spaced line of a normal page.
 - Homoglyphs, such as Cyrillic letters inside a Latin name, can evade matching.
-**Why:** all three are rare or slow to exploit.
+**Why:** all are rare or slow to exploit.
 **In production:** rate limiting plus alerts on the audit log would catch repeated guessing.
 
 ## D9 — Operator questions are capped at 5 guess-like values
@@ -87,3 +90,41 @@ value stands for all of them in the map.
 part is linked to a full name only within the same document.
 **Why:** a citation must say what the page says, and must not name the wrong person.
 **Trade-off:** the model sees two placeholders where one person may be meant.
+
+## D11 — Full-name matches in the dataset PDFs may be over-masked
+**Context:** the initials rule reads "letter, full stop, capitalized word" as a person, so it also
+catches "B. Oranges" and "Ship F. Temperatures" in the USDA reports.
+**Decision:** keep masking them. Only `U.S.` followed by Department, Dept, Government or
+Agriculture is exempt, as that is never a person.
+**Why:** to a rule, "B. Oranges" and "B. Smith" look the same, so masking less could expose a
+real name. Over-masking leaks nothing.
+**Trade-off:** placeholders for some ordinary phrases.
+
+## D12 — PDFs are parsed in the service's own process
+**Context:** a crafted PDF of a few kilobytes can make the PDF library use gigabytes of memory or
+block the event loop.
+**Decision:** cap pages, image sizes and render sizes, but accept the rest for this demo.
+**Why:** only reviewers can upload, and nothing leaks; the worst case is a restart, which empties
+the in-memory index.
+**In production:** extract in a separate process with a time and memory limit.
+
+## D13 — OCR output that looks invented is discarded
+**Context:** on blank pages and covers the OCR model invents text: Chinese book titles, a maths
+problem, "2023". A citation could then quote something that isn't in the document.
+**Decision:** skip pages with no visible marks; drop replies that hit the length limit or are
+mostly in a non-Latin script.
+**Why:** a wrong citation is worse than a missing page.
+**Trade-off:** dense tables whose OCR is cut off are lost, as are scans in other scripts.
+
+## D14 — Ordinary words are not masked on their own (an exception to "never unmask")
+**Context:** every word of a detected name is also masked on its own. After false names such as
+"B. Oranges", that hid "Oranges", "Temperatures" and "Department" everywhere, spoiled answers and
+made the words unsearchable for operators.
+**Decision:** a single word is not masked on its own in a document that also uses it in lowercase,
+if it is the only word of its name ("B. Oranges"). Words of longer names always stay masked.
+Lowercase inside a known full name, an email or a web address doesn't count.
+**Why:** a word that a document also uses in lowercase is most likely an ordinary word. This
+is a deliberate, bounded exception: a bare surname that is also a common word ("Vale" of
+"G. L. Vale", in a document about a vale) can become visible. Full names never do, which is why
+longer names are excluded: "Brown, Grace" could otherwise appear.
+**Trade-off:** that bare-surname case. On the dataset, every occurrence it uncovered was an ordinary word.

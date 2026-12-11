@@ -94,15 +94,27 @@ Response:
 ```
 `needs_review` ⇒ `answers: []` and `evidence: []`. Error bodies: `{ "error": "<code>", "runId": "..." }`.
 
-## 4. Ingestion (phase 8 — details later)
+## 4. Ingestion
 
 Pages are 1-based. A page has "usable text" if its extracted text has ≥ 20 letters and
-≥ 50 % of non-space characters are letters/digits/punctuation; otherwise it is OCR'd.
+≥ 50 % of non-space characters are letters/digits/punctuation, and at most 80 % of its words
+are single letters (letter-spaced text would hide values from detection); otherwise it is OCR'd.
 Each page keeps `{ pageNumber, text, source: "text" | "ocr" }`.
 
 Empty OCR output is an empty page (`text: ""`, `source: "ocr"`), not an error: the
 page keeps its number, produces no chunks, and the upload still succeeds. A failed
 OCR call is an ingestion failure (`422`).
+
+- Text layer: `pdfjs-dist`. Pages without usable text are rendered to PNG at 150 DPI, at most
+  2,000 pixels on the longest side, and sent to `OCR_MODEL` with the retry rules of §7.
+- OCR output: HTML, Markdown, LaTeX and table markup is removed before detection, because markup
+  between a label and its value would hide the value.
+- Three guards against text that OCR invents on blank pages and covers. Such a page becomes an
+  empty page, and only their number is logged (`discardedPages`):
+  1. no visible marks on the rendered page (OCR is not called);
+  2. the reply was cut off at the length limit;
+  3. most characters of the reply are in a non-Latin script.
+- At most 3 OCR calls at once across all uploads. At most 500 pages per document (`422`).
 
 ## 5. Retrieval
 
@@ -129,7 +141,7 @@ OCR call is an ingestion failure (`422`).
 ### What is protected
 | Type | Placeholder | Initial rules (tune with real PDFs) |
 |---|---|---|
-| Person name | `[name-n]` | Names of 2–4 capitalized words, with lowercase particles (`van`, `de`, `von`, `der`, `da`), after person labels (`approver`, `approved by`, `signed`, `name`, `employee`, `contact`, `prepared by`, `reviewed by`…) or after `By`; each name in a list joined by `and`, `,` or `&`; names with initials (`G. L. Rygg`, `E. M, Harvey`). See "Finding names" below |
+| Person name | `[name-n]` | Names of 2–4 capitalized words, with lowercase particles (`van`, `de`, `von`, `der`, `da`), after person labels (`approver`, `approved by`, `signed`, `name`, `employee`, `contact`, `prepared by`, `reviewed by`…) or after `By`; each name in a list joined by `and`, `,` or `&`; names with initials (`G. L. Rygg`, `E. M, Harvey`), but not `U.S.` + `Department`, `Dept`, `Government` or `Agriculture`. See "Finding names" below |
 | Private identifier | `[number-n]` | Value after identifier labels (`reference`, `ref`, `ID`, `employee no`, `account`, `IBAN`, `phone`…), only if the value contains a digit (`account receivable` is not masked); standalone digit runs of ≥ 5 digits that are not years (1800–2100) |
 | Confidential amount | `[amount-n]` | Currency + number in either order: `EUR 480`, `480 EUR`, `€480`, `$1,200.50`, `USD`, `CZK`, `GBP`… |
 | Email address | `[email-n]` | Anything shaped like `name@domain.tld` |
@@ -139,7 +151,8 @@ OCR call is an ingestion failure (`422`).
 
 Matching details:
 - Labels match case-insensitively; the name itself must be capitalized (so
-  `Employee reference:` is never read as a name) and is detected within one line.
+  `Employee reference:` is never read as a name) and is detected within one line, though that line may be up to 3
+  line breaks below a label ending in a colon.
 - Trailing sentence punctuation stays outside the placeholder: `EUR 480.` → `[amount-1].`
 - Every currency amount is treated as confidential, including public prices (D5).
 - **Text clean-up:** page text (at upload, before chunking and detection) and the question
@@ -184,6 +197,9 @@ These rules are frozen until phase 8 unless a test shows a leak.
    is masked, only if capitalized, ≥ 3 letters and not a stopword (`Did Vale approve it?`).
    It gets the full name's placeholder only if that full name appears in the **same
    document**; otherwise, or if several names share the part, it gets its own placeholder.
+   **Exception (D14):** the only part of a name (`Oranges` in `B. Oranges`) is not masked on its own in a document that also uses the word in
+   lowercase, outside known full names, emails and addresses (`Oranges` / `oranges`). In the
+   question, this must hold for every accessible document that has such a name.
    In the question, a part that belongs to exactly one known name gets that name's placeholder.
 
 ### Pseudonymizer (one instance per request)
@@ -262,12 +278,14 @@ denials (403, 404). A 401 logs only `type`, `runId`, `timestamp`, `userId: null`
   "restored": [{ "placeholder": "[amount-1]", "documentId": "doc-…", "page": 1 }],
   "maskedCounts": { "name": 1, "number": 1, "amount": 0, "email": 0 },
   "modelCalled": true,
+  "discardedPages": 0,
   "reason": "too_many_protected_values"
 }
 ```
 
 - `documentIds` for `answer`: the requested document, or else the documents whose excerpts
   were sent to the model.
+- `discardedPages` is present only for a successful upload (§4).
 - `reason` is present only when it applies; that value is the only one so far.
 - `accessDecision` is `not_evaluated` when validation fails before the access check
   (400, 415); `denied` for 403 and 404; otherwise `allowed`.
