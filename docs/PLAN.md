@@ -140,7 +140,7 @@ the upload route uses a placeholder `extractPages()`.
 - **Done when:** all 12 index; demo answers match the demo section of `docs/ASSIGNMENT.md`.
 
 ## Phase 9 — Submission
-- [ ] Real end-to-end demo via `docker compose` + curl, outputs saved in `docs/demo-output.md`
-- [ ] Two audit samples (restored answer, denied request) in README
-- [ ] Submission README: run instructions, tests, one design choice (from DECISIONS.md)
+- [x] Real end-to-end demo via `docker compose` + curl, outputs saved in `docs/demo-output.md`
+- [x] Two audit samples (restored answer, denied request) in README
+- [x] Submission README: run instructions, tests, one design choice (from DECISIONS.md)
 - [ ] License acceptance statement + commit hash

@@ -323,6 +323,8 @@ describe('a word that its document also uses in lowercase is not masked on its o
     // Full names are never shown, in any form:
     ['Approver: Grace Brown. Brown, Grace. A grace period, brown sugar', 'Approver: <name:Grace Brown>. <name:Brown>, <name:Grace>. A grace period, brown sugar'],
     ['Approver: Grace Brown. Grace Anne Brown. A grace period, brown sugar', 'Approver: <name:Grace Brown>. <name:Grace> Anne <name:Brown>. A grace period, brown sugar'],
+    ['Approved by Ed Brown. Brown, Ed. The boxes were brown', 'Approved by <name:Ed Brown>. <name:Brown>, Ed. The boxes were brown'],
+    ['Approver: MaraVale. Vale, Mara. In the vale with mara', 'Approver: <name:MaraVale>. <name:Vale>, <name:Mara>. In the vale with mara'],
     ['Approver: Jan van der Berg. Jan Berg. jan, berg', 'Approver: <name:Jan van der Berg>. <name:Jan> <name:Berg>. jan, berg'],
   ])('%s', (text, expected) => {
     expect(marked(text)).toBe(expected);

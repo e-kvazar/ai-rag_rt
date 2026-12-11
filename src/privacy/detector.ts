@@ -398,12 +398,13 @@ export function createMatcher(
   };
   for (const name of [...values.names, ...fullNamesOnly]) nodeFor(name).isName = true;
   for (const name of values.names) {
-    const parts = new Set(namePartsOf(name));
-    for (const part of parts) {
+    // Words other than initials and particles: "Ed Brown" has two, "B. Oranges" one. With two,
+    // "Brown, Ed" would show a full name if the document also had both in lowercase.
+    const words = wordsOf(name.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' ')).filter((word) => word.length > 1 && !IS_PARTICLE.test(word));
+    for (const part of new Set(namePartsOf(name))) {
       const node = nodeFor(part);
       node.isNamePart = true;
-      // Otherwise "Vale, Mara" would show a full name if the document also had both in lowercase.
-      if (parts.size > 1) node.isAlwaysMasked = true;
+      if (words.length > 1) node.isAlwaysMasked = true;
     }
   }
   for (const id of values.identifiers) (nodeFor(id).identifiers ??= new Set()).add(looseForm(id));
