@@ -61,7 +61,8 @@ and an upload whose audit write fails returns 500 although the document is alrea
 - An operator can check guesses ("is it 582931?"): the assignment requires the same
   placeholder for repeated values, so a correct guess shares the excerpt's one. Listing
   several guesses in one question checks them all at once.
-  The faster routes, search hits and placeholder numbering, are closed (SPEC §5, §6).
+  The faster routes, search hits and placeholder numbering, are closed (SPEC §5, §6); for vector
+  search, see D16.
 - A table with its labels in a header row and the values in the row below: names and short
   identifiers in it are not detected. Nor are they on a single letter-spaced line of a normal page.
 - Homoglyphs, such as Cyrillic letters inside a Latin name, can evade matching.
@@ -148,23 +149,29 @@ exceed its 512-piece limit; at most 2 model runs at once.
 **Context:** BM25 can't find a page that shares no word with the question ("price" vs "cost").
 The assignment allows `bge-m3` through `/embeddings`, but a hosted embedding service may only see
 pseudonymized text.
-**Decision:** chunks are masked with type tokens using the protected values of all stored
-documents, then embedded at upload; vectors and BM25 are merged with Reciprocal Rank Fusion; a
-vector hit needs cosine ≥ 0.5. When an upload reveals new values, earlier chunks containing them
-are re-embedded (or lose their vector). Operators' questions are also masked at every guess-like
-span and every word containing a digit before embedding, so a right and a wrong capitalized
-name or code (any shape an identifier can have) gives the same ranking. Re-embedding runs in
-the background after the upload has replied, so the reply's timing doesn't depend on other
-documents.
+**Decision:**
+- Chunks are masked with type tokens (`[name]`…) using the protected values of **all** stored
+  documents, then embedded at upload. Vectors and BM25 are merged with Reciprocal Rank Fusion; a
+  vector hit needs cosine ≥ 0.5, over the same permitted chunks as BM25.
+- When an upload reveals new values, earlier chunks containing them lose their vector at once and
+  are re-embedded in the background, after the upload has replied, so the reply's timing doesn't
+  depend on other documents. A late result never overwrites a newer change (per-chunk version).
+- Operators' questions are also masked at every guess-like span and every word containing a
+  digit before embedding, so a right and a wrong capitalized name or code (any shape an identifier
+  can have) gives the same ranking.
 **Result:** on 10 questions over the 12 PDFs, the right page was in the top 6 for 8 instead of 5;
 3 of 5 questions sharing no word with their page were found (BM25: 0). Off-topic questions stay
 below 0.41, so "no hits, no model call" still holds.
-**Trade-off:** using all documents' values means a forbidden document can slightly change a
-permitted chunk's vector (a faint ranking effect, no content). A name no rule and no NER catches
-in its own document reaches the embedding service unmasked, and re-embedding can't undo that.
-A lowercase full-name guess ("mara vale") is masked only if the name is known, so it can change an
-operator's ranking: the same signal the answer model already gives (D8), and not counted by the
-guess cap (D9). The background re-embedding still uses the shared event loop: a request sent
-right after an upload can be a few milliseconds slower when an earlier, possibly forbidden,
-document contained a new value. Noisy over a network and needs upload rights; in production the
-re-embedding would run in a separate worker. In production: a self-hosted embedding model.
+**Trade-offs and limits:**
+- Using all documents' values means a forbidden document can slightly change a permitted chunk's
+  vector: a faint ranking effect, no content. The alternative sends known names to a third party.
+- A name no rule and no NER catches in its own document reaches the embedding service unmasked;
+  re-embedding fixes the stored vector but can't undo that.
+- A lowercase full-name guess ("mara vale") is masked only if the name is known, so it can change
+  an operator's ranking: the same signal the answer model already gives (D8), and not counted by
+  the guess cap (D9).
+- Background re-embedding shares the event loop: a request sent right after an upload can be a few
+  milliseconds slower when an earlier, possibly forbidden, document contained a new value. Noisy
+  over a network and needs upload rights.
+**In production:** a self-hosted embedding model (raw text never leaves), and re-embedding in a
+separate worker.
