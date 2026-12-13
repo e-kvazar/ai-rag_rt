@@ -8,6 +8,7 @@ import type { ModelAnswer } from '../../src/llm/model.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 const ROLES = { 'op-101': 'operator', 'rev-201': 'reviewer', 'rev-202': 'reviewer' } as const;
 type User = keyof typeof ROLES;
@@ -27,6 +28,7 @@ beforeEach(() => {
   const store = createDocumentStore();
   model = new StubAnswerModel({ supported: false, answers: [], citations: [] });
   server = buildServer({
+    embed: noEmbeddings,
     registry: createRegistry(Object.entries(ROLES).map(([userId, role]) => ({ userId, role, token: `T-${userId}` }))),
     audit: createAuditLogger((l) => lines.push(l)),
     store,

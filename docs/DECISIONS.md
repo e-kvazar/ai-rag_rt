@@ -14,7 +14,7 @@ form, because the classic one goes negative on very small sets.
 through corpus statistics. This is the strict reading of "apply checks before ranking".
 **Trade-off:** slightly more work per request; negligible at this corpus size.
  
-## D2 — Keyword retrieval instead of embeddings
+## D2 — Keyword retrieval instead of embeddings (superseded by D16 in phase 11)
 **Decision:** BM25 only; no hosted embedding service.
 **Why:** embeddings would require masking chunks before embedding, adding a second
 privacy surface. Questions in scope are keyword-friendly (years, labels, amounts).
@@ -143,3 +143,28 @@ so its view of names can't turn refusals into an oracle.
 **Hardening:** the model's revision and file hashes are pinned in the Dockerfile; the library's own
 logging is off (it would print a failed run's input); pages go to the model in batches that never
 exceed its 512-piece limit; at most 2 model runs at once.
+
+## D16 — Hybrid search over chunks masked before embedding
+**Context:** BM25 can't find a page that shares no word with the question ("price" vs "cost").
+The assignment allows `bge-m3` through `/embeddings`, but a hosted embedding service may only see
+pseudonymized text.
+**Decision:** chunks are masked with type tokens using the protected values of all stored
+documents, then embedded at upload; vectors and BM25 are merged with Reciprocal Rank Fusion; a
+vector hit needs cosine ≥ 0.5. When an upload reveals new values, earlier chunks containing them
+are re-embedded (or lose their vector). Operators' questions are also masked at every guess-like
+span and every word containing a digit before embedding, so a right and a wrong capitalized
+name or code (any shape an identifier can have) gives the same ranking. Re-embedding runs in
+the background after the upload has replied, so the reply's timing doesn't depend on other
+documents.
+**Result:** on 10 questions over the 12 PDFs, the right page was in the top 6 for 8 instead of 5;
+3 of 5 questions sharing no word with their page were found (BM25: 0). Off-topic questions stay
+below 0.41, so "no hits, no model call" still holds.
+**Trade-off:** using all documents' values means a forbidden document can slightly change a
+permitted chunk's vector (a faint ranking effect, no content). A name no rule and no NER catches
+in its own document reaches the embedding service unmasked, and re-embedding can't undo that.
+A lowercase full-name guess ("mara vale") is masked only if the name is known, so it can change an
+operator's ranking: the same signal the answer model already gives (D8), and not counted by the
+guess cap (D9). The background re-embedding still uses the shared event loop: a request sent
+right after an upload can be a few milliseconds slower when an earlier, possibly forbidden,
+document contained a new value. Noisy over a network and needs upload rights; in production the
+re-embedding would run in a separate worker. In production: a self-hosted embedding model.

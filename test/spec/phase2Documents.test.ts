@@ -6,6 +6,7 @@ import { createRegistry } from '../../src/auth/registry.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore, type DocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 const REV = { userId: 'rev-201', role: 'reviewer' } as const;
 const REV2 = { userId: 'rev-202', role: 'reviewer' } as const;
@@ -22,6 +23,7 @@ beforeEach(() => {
   lines = [];
   store = createDocumentStore();
   server = buildServer({
+    embed: noEmbeddings,
     registry: createRegistry([{ ...REV, token: 'r' }, { ...OP, token: 'o' }]),
     audit: createAuditLogger((l) => lines.push(l)),
     store,

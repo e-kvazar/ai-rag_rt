@@ -9,6 +9,7 @@ import { ModelError, type ModelAnswer } from '../../src/llm/model.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore, type DocumentMeta, type DocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 const USERS = {
   'op-101': 'operator',
@@ -42,6 +43,7 @@ beforeEach(() => {
   store = createDocumentStore();
   model = new StubAnswerModel(UNSUPPORTED);
   server = buildServer({
+    embed: noEmbeddings,
     registry: createRegistry(Object.entries(USERS).map(([userId, role]) => ({ userId, role, token: `TOKEN-${userId}` }))),
     audit: createAuditLogger((line) => lines.push(line)),
     store,

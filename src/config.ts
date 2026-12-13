@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { parseUsers } from './auth/registry.ts';
+import { DEFAULT_THRESHOLD } from './search/hybrid.ts';
 
 const nonEmpty = z.string().trim().min(1);
 
@@ -20,6 +21,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   NER_MODEL_PATH: nonEmpty.default('models'),
   NER_THRESHOLD: z.coerce.number().min(0).max(1).default(0.8),
+  EMBEDDING_MODEL: nonEmpty.default('bge-m3'),
+  EMBEDDING_THRESHOLD: z.coerce.number().min(0).max(1).default(DEFAULT_THRESHOLD),
 });
 
 export type Config = z.infer<typeof envSchema>;

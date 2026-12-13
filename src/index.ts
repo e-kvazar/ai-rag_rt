@@ -2,6 +2,7 @@ import { createAuditLogger } from './audit/logger.ts';
 import { createRegistry } from './auth/registry.ts';
 import { loadConfig, type Config } from './config.ts';
 import { createExtractPages } from './ingest/extractPages.ts';
+import { createEmbedder } from './llm/embeddings.ts';
 import { createOcr } from './llm/ocr.ts';
 import { createOpenAIModel } from './llm/openaiModel.ts';
 import { createNer } from './privacy/ner.ts';
@@ -47,6 +48,8 @@ const server = buildServer({
     model: config.OPENAI_MODEL,
   }),
   detectNames,
+  embed: createEmbedder({ baseURL: config.OPENAI_BASE_URL, apiKey: config.OPENAI_API_KEY, model: config.EMBEDDING_MODEL }),
+  embeddingThreshold: config.EMBEDDING_THRESHOLD,
 });
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

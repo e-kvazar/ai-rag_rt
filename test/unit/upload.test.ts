@@ -8,6 +8,7 @@ import type { ExtractPages } from '../../src/ingest/extractPages.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore, type DocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 const REVIEWER = { userId: 'rev-201', role: 'reviewer' } as const;
 const OPERATOR = { userId: 'op-101', role: 'operator' } as const;
@@ -25,6 +26,7 @@ beforeEach(() => {
   store = createDocumentStore();
   extractPages = vi.fn<ExtractPages>(async () => PAGES);
   server = buildServer({
+    embed: noEmbeddings,
     registry: createRegistry([
       { ...REVIEWER, token: 'SECRET-rev' },
       { ...OPERATOR, token: 'SECRET-op' },
@@ -187,7 +189,7 @@ test('durationMs measures the time taken', async () => {
 });
 
 test('an error in the store is a 422 too, without the cause', async () => {
-  store.add = () => {
+  store.addEmbedded = () => {
     throw new Error('SECRET');
   };
   const response = await post(SHARED);

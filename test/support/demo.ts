@@ -8,6 +8,7 @@ import type { AnswerModel, ModelAnswer } from '../../src/llm/model.ts';
 import { createOpenAIModel } from '../../src/llm/openaiModel.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 /** As given in the assignment. */
 export const USERS = parseUsers(
@@ -58,6 +59,7 @@ export async function startDemo({ model, audit, files = FIXTURE_FILES }: {
   files?: DemoFiles;
 }) {
   const server = buildServer({
+    embed: noEmbeddings,
     registry: createRegistry(USERS),
     audit,
     store: createDocumentStore(),

@@ -5,10 +5,12 @@ import { createRegistry } from '../../src/auth/registry.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 test('SPEC §4/§8: the upload audit line counts discarded pages and keeps their numbers out', async () => {
   const lines: string[] = [];
   const server = buildServer({
+    embed: noEmbeddings,
     registry: createRegistry([{ userId: 'rev-201', role: 'reviewer', token: 't' }]),
     audit: createAuditLogger((line) => lines.push(line)),
     store: createDocumentStore(),

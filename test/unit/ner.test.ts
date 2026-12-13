@@ -13,6 +13,7 @@ import { pseudonymize, type Excerpt } from '../../src/privacy/pseudonymizer.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 const piece = (word: string, entity = 'O', score = 0.99): Token => ({ word, entity, score });
 
@@ -185,6 +186,7 @@ describe('the server', () => {
     const store = createDocumentStore();
     const model = new StubAnswerModel();
     const server = buildServer({
+      embed: noEmbeddings,
       registry: createRegistry([REVIEWER, OPERATOR]),
       audit: createAuditLogger((line) => lines.push(line)),
       store,

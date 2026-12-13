@@ -1,14 +1,17 @@
 import type { RequestEntry } from '../audit/logger.ts';
 import type { Identity } from '../auth/registry.ts';
+import type { Embed } from '../llm/embeddings.ts';
 import { ModelError, type AnswerModel } from '../llm/model.ts';
 import { normalizeText, type Span } from '../privacy/detector.ts';
-import { countGuesses } from '../privacy/guessCap.ts';
+import { countGuesses, digitWords, guessSpans } from '../privacy/guessCap.ts';
 import type { DetectNames } from '../privacy/ner.ts';
-import { pseudonymize } from '../privacy/pseudonymizer.ts';
-import { search } from '../search/bm25.ts';
+import { maskQuestionForEmbedding, pseudonymize } from '../privacy/pseudonymizer.ts';
+import { hybridSearch } from '../search/hybrid.ts';
 import type { DocumentStore } from '../store/documents.ts';
 
 const MAX_GUESSES = 5;
+/** A slow embedding service must not hold up the answer: BM25 alone answers after this. */
+const QUESTION_EMBEDDING_MS = 10_000;
 const PLACEHOLDER = /\[(?:name|number|amount|email)-\d+\]/g;
 
 type Audit = Pick<RequestEntry, 'documentIds' | 'citedPages' | 'restored' | 'maskedCounts' | 'modelCalled' | 'reason'>;
@@ -34,7 +37,13 @@ export type AnswerResult =
 const needsReview = (audit: Audit): AnswerResult => ({ status: 'needs_review', answers: [], evidence: [], audit });
 
 export async function answerQuestion(
-  { store, model, detectNames }: { store: DocumentStore; model: AnswerModel; detectNames: DetectNames },
+  {
+    store,
+    model,
+    detectNames,
+    embed,
+    embeddingThreshold,
+  }: { store: DocumentStore; model: AnswerModel; detectNames: DetectNames; embed: Embed; embeddingThreshold?: number | undefined },
   user: Identity,
   { question, documentId }: { question: string; documentId?: string | undefined },
 ): Promise<AnswerResult> {
@@ -51,15 +60,26 @@ export async function answerQuestion(
     return needsReview({ ...requested, modelCalled: false, reason: 'too_many_protected_values' });
   }
 
-  const hits = search(question, permitted, user, { documentId });
-  if (hits.length === 0) return needsReview({ ...requested, modelCalled: false });
-
   let questionNames: Span[];
   try {
     questionNames = await detectNames(normalizeText(question));
   } catch {
     return { status: 'error', audit: { ...requested, modelCalled: false } };
   }
+
+  let questionVector: Float32Array | undefined;
+  try {
+    // For an operator, everything that could be a guess is masked, right or wrong: otherwise
+    // the ranking would differ when a guessed name is known (and masked) and when it is not.
+    const guesses = user.role === 'reviewer' ? [] : [...guessSpans(question), ...digitWords(question)];
+    const masked = maskQuestionForEmbedding(question, values, questionNames, guesses);
+    [questionVector] = await withTimeout(embed([masked]), QUESTION_EMBEDDING_MS);
+  } catch {
+    // BM25 alone still answers.
+  }
+
+  const hits = hybridSearch(question, questionVector, permitted, user, { documentId, threshold: embeddingThreshold });
+  if (hits.length === 0) return needsReview({ ...requested, modelCalled: false });
 
   const sent = hits.map(({ chunk }) => chunk);
   const pages = new Map(
@@ -114,6 +134,17 @@ export async function answerQuestion(
   } catch (error) {
     // Dropped: it could quote the request or the reply.
     return { status: error instanceof ModelError ? 'model_error' : 'error', audit };
+  }
+}
+
+/** ponytail: the abandoned call runs on until its own 60 s timeout; pass an AbortSignal if that matters. */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('timeout')), ms)));
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

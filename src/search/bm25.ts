@@ -24,6 +24,8 @@ interface Terms {
 
 export interface IndexedChunk extends Chunk {
   readonly terms: Terms;
+  /** Of the masked text (see `createEmbeddingMasker`). Without one, only BM25 finds the chunk. */
+  vector?: Float32Array;
 }
 
 export interface SearchableDocument {

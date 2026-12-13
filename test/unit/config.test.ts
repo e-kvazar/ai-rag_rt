@@ -28,7 +28,17 @@ describe('loadConfig', () => {
       PORT: 8080,
       NER_MODEL_PATH: 'models',
       NER_THRESHOLD: 0.8,
+      EMBEDDING_MODEL: 'bge-m3',
+      EMBEDDING_THRESHOLD: 0.5,
     });
+  });
+
+  test('reads the embedding settings and rejects a threshold outside 0–1', () => {
+    expect(loadConfig({ ...validEnv, EMBEDDING_MODEL: 'qwen3-embedding-8b', EMBEDDING_THRESHOLD: '0.7' })).toMatchObject({
+      EMBEDDING_MODEL: 'qwen3-embedding-8b',
+      EMBEDDING_THRESHOLD: 0.7,
+    });
+    expect(() => loadConfig({ ...validEnv, EMBEDDING_THRESHOLD: '1.5' })).toThrow('EMBEDDING_THRESHOLD is invalid');
   });
 
   test('reads the NER settings', () => {

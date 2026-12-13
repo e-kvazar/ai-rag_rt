@@ -5,6 +5,7 @@ import { detectNamesWith } from '../../src/privacy/ner.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 const tok = (word: string, score: number) => ({ word, entity: 'B-PER', score });
 
@@ -19,6 +20,7 @@ describe('SPEC 6 Local NER', () => {
     const store = createDocumentStore();
     const model = new StubAnswerModel({ supported: false, answers: [], citations: [] });
     const server = buildServer({
+      embed: noEmbeddings,
       registry: createRegistry([
         { userId: 'rev-201', role: 'reviewer', token: 'T1' },
         { userId: 'rev-202', role: 'reviewer', token: 'T2' },

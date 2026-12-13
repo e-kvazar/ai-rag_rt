@@ -6,6 +6,7 @@ import { createRegistry, parseBearer, parseUsers } from '../../src/auth/registry
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 const u = (o: object) => JSON.stringify([{ userId: 'a', role: 'operator', token: 'tok', ...o }]);
 
@@ -81,6 +82,7 @@ describe('SPEC 1 bearer parsing', () => {
 describe('SPEC 3/8 http', () => {
   const lines: string[] = [];
   const server = buildServer({
+    embed: noEmbeddings,
     registry: createRegistry([{ userId: 'rev-201', role: 'reviewer', token: 'SECRET-tok' }]),
     audit: createAuditLogger((l) => lines.push(l)),
     store: createDocumentStore(),

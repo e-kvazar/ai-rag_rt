@@ -133,6 +133,14 @@ OCR call is an ingestion failure (`422`).
   operator's hits, scores and response times cannot confirm a guessed value. Per request, the
   spans also include values known from any other document the operator may access. Terms are
   never dropped from the question: a readable word that finds nothing would confirm a value.
+- **Hybrid search (phase 11):** each chunk also has a vector from the hosted `bge-m3` embedding
+  service, computed at upload from the chunk **masked with type tokens** (`[name]`, `[number]`…),
+  using its spans plus the protected values of **all** stored documents (option A). An upload that
+  reveals new values re-embeds earlier chunks containing them; if that fails, they lose their
+  vector. The question is masked the same way (for operators also every guess-like span, §7) and
+  embedded once per request; if that fails, search is BM25 only. Vector hits need cosine ≥ 0.5,
+  over the same permitted chunks; BM25 and vector lists (top 20 each) are merged with Reciprocal
+  Rank Fusion (k = 60).
 - Return the top `K = 6` chunks with score > 0. Zero hits ⇒ `needs_review`
   without calling the model.
 
@@ -316,7 +324,7 @@ the map, model input/output text.
 | Can rev-202 see real values in the shared delivery note? | Yes — restore depends on role, the doc is accessible |
 | Does the allowlist apply to `shared` docs? | Yes, the rule is generic |
 | Hosted OCR sees raw scans — allowed? | Yes, the assignment explicitly allows it; noted in DECISIONS.md |
-| Vector search? | Not used; BM25 only (no hosted embedding = no extra privacy surface) |
+| Vector search? | BM25 only until phase 11; then hybrid BM25 + vectors over masked chunks (D16) |
 | Log 401s? | Minimal line, no user details |
 | Can an uploader exclude themselves via allowlist? | Allowed; their choice |
 | Empty `allowedUserId=`? | 400 — ignoring it would widen access |

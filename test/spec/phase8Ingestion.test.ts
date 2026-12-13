@@ -9,6 +9,7 @@ import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 import { fixturePages } from '../support/demo.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 /** In-memory PDF; a page without `text` has no text layer, `raw` replaces its content stream. */
 function makePdf(pages: { text?: string; raw?: string }[], extraTrailer = ''): Buffer {
@@ -91,6 +92,7 @@ describe('SPEC 4 / 3 upload route with OCR failures', () => {
     const store = createDocumentStore();
     let n = 0;
     const server = buildServer({
+      embed: noEmbeddings,
       registry: createRegistry([REV]),
       audit: createAuditLogger((l) => lines.push(l)),
       store,

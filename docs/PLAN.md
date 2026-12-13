@@ -154,3 +154,18 @@ the upload route uses a placeholder `extractPages()`.
 - [x] Over-masking checked on the 12 real PDFs
 - [x] Tests with a fake NER; reviews; Docker image builds with the model baked in, no download at run time
 - **Done when:** recall rises on the evaluation set, nothing masked before becomes readable, tests green.
+
+## Phase 11 — Hybrid search (optional extension)
+- [x] Embeddings client (`bge-m3` via `/embeddings`), same client hardening and retries; input is
+      masked text only (type-checked)
+- [x] Chunks masked with type tokens (`[name]`…) using page spans plus the protected values of
+      **all** stored documents (option A), embedded at upload; embedding fails → 422, nothing stored
+- [x] Re-embedding: when an upload reveals new names or identifiers, earlier chunks containing
+      them are re-masked and re-embedded; if that fails, those chunks lose their vector (BM25 only)
+- [x] Question masked the same way and embedded once per request; if that fails, BM25 only
+- [x] Search: BM25 list + vector list (cosine ≥ threshold, permitted chunks only), merged with RRF;
+      neither → `needs_review` without a model call
+- [x] Retrieval evaluation (~10 questions with known pages), BM25 vs hybrid; threshold tuned
+- [x] Tests with a fake embedder; reviews; short real demo
+- **Done when:** a synonym-only question finds the right page, nothing unmasked reaches the
+  embedding service, and every earlier test still passes.

@@ -5,10 +5,12 @@ import { createRegistry } from '../../src/auth/registry.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 test('GET /health returns ok without a token and is not audited', async () => {
   const lines: string[] = [];
   const server = buildServer({
+    embed: noEmbeddings,
     registry: createRegistry([]),
     audit: createAuditLogger((line) => lines.push(line)),
     store: createDocumentStore(),

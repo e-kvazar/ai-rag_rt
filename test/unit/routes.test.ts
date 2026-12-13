@@ -7,6 +7,7 @@ import { createRegistry } from '../../src/auth/registry.ts';
 import { buildServer } from '../../src/server.ts';
 import { createDocumentStore } from '../../src/store/documents.ts';
 import { StubAnswerModel } from '../support/stubModel.ts';
+import { noEmbeddings } from '../../src/llm/embeddings.ts';
 
 let lines: string[];
 let server: ReturnType<typeof buildServer>;
@@ -14,6 +15,7 @@ let server: ReturnType<typeof buildServer>;
 beforeEach(() => {
   lines = [];
   server = buildServer({
+    embed: noEmbeddings,
     registry: createRegistry([{ userId: 'op-101', role: 'operator', token: 'SECRET-token' }]),
     audit: createAuditLogger((line) => lines.push(line)),
     store: createDocumentStore(),
@@ -140,6 +142,7 @@ test('a client that hangs up mid-upload is still audited once', async () => {
 
 test('a failing audit write blocks the response without leaking the error', async () => {
   const broken = buildServer({
+    embed: noEmbeddings,
     registry: createRegistry([{ userId: 'op-101', role: 'operator', token: 'SECRET-token' }]),
     audit: {
       log: () => {

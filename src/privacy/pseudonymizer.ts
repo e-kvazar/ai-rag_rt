@@ -19,7 +19,7 @@ import {
 } from './detector.ts';
 
 declare const maskedBrand: unique symbol;
-/** Safe to send to a hosted model. Only `pseudonymize` makes it. */
+/** Safe to send to a hosted model. Only this module makes it. */
 export type MaskedText = string & { readonly [maskedBrand]: true };
 
 export interface Excerpt {
@@ -96,6 +96,31 @@ export function detectQuestion(question: string, permitted: readonly ProtectedVa
   const findInQuestion = createMatcher(known, questionNames);
   const spans = mergeSpans([...detected.spans, ...unknownNames, ...nerNames, ...findInQuestion(text, commonWords)]);
   return { text, spans, spansInPage };
+}
+
+const typeToken = ({ type }: Span) => `[${type}]`;
+
+/**
+ * For the embedding service: a part of a page with every value replaced by its type (`[name]`),
+ * never numbered, so there is no map. `known`: the values of every stored document.
+ */
+export function createEmbeddingMasker(known: ProtectedValues): (page: DetectedPage, start: number, end: number) => MaskedText {
+  const spansInPage = createPageMatcher(known);
+  return (page, start, end) => replaceSpans(page.text, spansInPage(page), start, end, typeToken) as MaskedText;
+}
+
+/**
+ * The question for the embedding service: masked as for the answer model, with type tokens.
+ * `extra` spans (offsets into `normalizeText(question)`) only add masking.
+ */
+export function maskQuestionForEmbedding(
+  question: string,
+  permitted: readonly ProtectedValues[],
+  questionNames: readonly Span[],
+  extra: readonly Span[] = [],
+): MaskedText {
+  const { text, spans } = detectQuestion(question, permitted, questionNames);
+  return replaceSpans(text, mergeSpans([...spans, ...extra]), 0, text.length, typeToken) as MaskedText;
 }
 
 /**

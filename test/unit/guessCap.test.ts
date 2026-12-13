@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { countGuesses } from '../../src/privacy/guessCap.ts';
+import { countGuesses, digitWords } from '../../src/privacy/guessCap.ts';
 
 const count = countGuesses;
 
@@ -50,4 +50,17 @@ test('a question of the maximum length is fast', () => {
     count(piece.repeat(2000).slice(0, 2000));
     expect(performance.now() - startedAt).toBeLessThan(2000);
   }
+});
+
+test('words with digits are guess-like, years are not', () => {
+  const text = 'Was AB-11, xk12 or 582931 used in 1894-1898 and 1897?';
+  expect(digitWords(text).map(({ start, end }) => text.slice(start, end))).toEqual(['AB-11', 'xk12', '582931']);
+});
+
+test.each([
+  ['ab/11', 'ab/11'], ['x.12.q', 'x.12.q'], ['a_77', 'a_77'], ['905 123 456', '905 123 456'],
+  ['12 34', '12 34'], ['PO 7781', 'PO 7781'], ['po 7781', 'po 7781'], ['(202) 447-3224', '202) 447-3224'],
+])('a code written as %j is one guess-like span', (code, covered) => {
+  const text = `Was ${code} used?`;
+  expect(digitWords(text).map(({ start, end }) => text.slice(start, end))).toEqual([covered]);
 });
