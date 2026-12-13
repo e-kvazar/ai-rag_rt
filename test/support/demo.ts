@@ -1,3 +1,4 @@
+import { noNames } from '../../src/privacy/ner.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import type { AuditLogger } from '../../src/audit/logger.ts';
@@ -62,6 +63,7 @@ export async function startDemo({ model, audit, files = FIXTURE_FILES }: {
     store: createDocumentStore(),
     extractPages: files.extractPages,
     model,
+    detectNames: noNames,
   });
   /** Everything the service replied, in order. */
   const responses: { status: number; body: { runId?: string; documentId?: string; [key: string]: unknown } }[] = [];

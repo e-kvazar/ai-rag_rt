@@ -1,3 +1,4 @@
+import { noNames } from '../../src/privacy/ner.ts';
 import { connect, type AddressInfo } from 'node:net';
 import type { InjectOptions } from 'fastify';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -32,6 +33,7 @@ beforeEach(() => {
     store,
     extractPages,
     model: new StubAnswerModel(),
+    detectNames: noNames,
   });
 });
 

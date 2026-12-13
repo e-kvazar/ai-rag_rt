@@ -144,3 +144,13 @@ the upload route uses a placeholder `extractPages()`.
 - [x] Two audit samples (restored answer, denied request) in README
 - [x] Submission README: run instructions, tests, one design choice (from DECISIONS.md)
 - [ ] License acceptance statement + commit hash
+
+## Phase 10 — Local NER (optional extension)
+- [x] Spike: a local NER model runs in Node and in Docker, offline, with exact positions
+- [x] Evaluation set (`test/fixtures/ner-eval.json`) and `scripts/eval-ner.ts`; baseline measured
+- [x] `detectNames` injected; person names above a threshold are added to the rule spans and
+      the document's name list (only adds masking); also run on the question
+- [x] Threshold tuned on the evaluation set; recall and precision before and after recorded (D15)
+- [x] Over-masking checked on the 12 real PDFs
+- [x] Tests with a fake NER; reviews; Docker image builds with the model baked in, no download at run time
+- **Done when:** recall rises on the evaluation set, nothing masked before becomes readable, tests green.

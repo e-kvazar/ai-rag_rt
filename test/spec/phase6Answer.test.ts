@@ -1,3 +1,4 @@
+import { noNames } from '../../src/privacy/ner.ts';
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
@@ -31,6 +32,7 @@ beforeEach(() => {
     store,
     extractPages: async () => [],
     model,
+    detectNames: noNames,
   });
   delivery = store.add({ visibility: 'shared', allowedUserIds: [], uploadedBy: 'rev-201' }, fixture('delivery-note')).documentId;
   review = store.add({ visibility: 'reviewer', allowedUserIds: ['rev-201'], uploadedBy: 'rev-201' }, fixture('review-note')).documentId;

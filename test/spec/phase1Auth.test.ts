@@ -1,3 +1,4 @@
+import { noNames } from '../../src/privacy/ner.ts';
 import type { InjectOptions } from 'fastify';
 import { describe, expect, test } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
@@ -85,6 +86,7 @@ describe('SPEC 3/8 http', () => {
     store: createDocumentStore(),
     extractPages: async () => [],
     model: new StubAnswerModel(),
+    detectNames: noNames,
   });
   const hit = async (o: InjectOptions) => {
     const n = lines.length;

@@ -170,6 +170,16 @@ Matching details:
 
 These rules are frozen until phase 8 unless a test shows a leak.
 
+### Local NER (phase 10)
+- A local model (`Xenova/bert-base-NER`, quantized, baked into the image; remote models off) marks
+  person names in each page at upload and in the question. Only `PER` with confidence ≥ 0.8 counts.
+- It only **adds** spans: rule spans are never removed. Names never span a line break, a comma or
+  a sentence end.
+- Its names join the document's name list, so they are masked everywhere, except names without a
+  word of ≥ 3 letters (initials such as `R.E`), which are masked only where found. A one-word
+  name follows the name-part rules, including D14.
+- The guessing cap (§7) never uses NER. If the model can't load, the service doesn't start.
+
 ### Detecting on whole pages
 - **At upload:** detect on each whole page and store spans `{ start, end, type }` (offsets
   into the page text). This includes every occurrence of the document's own names and

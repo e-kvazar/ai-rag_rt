@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { canAccess, type AccessRule } from '../access/policy.ts';
 import type { Identity } from '../auth/registry.ts';
 import type { Page } from '../ingest/extractPages.ts';
-import { detectDocument, normalizeText, type DetectedPage, type ProtectedValues } from '../privacy/detector.ts';
+import { detectDocument, normalizeText, type DetectedPage, type ProtectedValues, type Span } from '../privacy/detector.ts';
 import { indexDocument, type IndexedChunk } from '../search/bm25.ts';
 
 export interface DocumentMeta extends AccessRule {
@@ -22,7 +22,8 @@ export interface StoredDocument extends DocumentMeta {
 }
 
 export interface DocumentStore {
-  add(meta: DocumentMeta, pages: readonly Page[]): StoredDocument;
+  /** `nerNames[i]`: the names a local model found in `normalizeText(pages[i].text)`. */
+  add(meta: DocumentMeta, pages: readonly Page[], nerNames?: readonly (readonly Span[])[]): StoredDocument;
   /** Undefined for both unknown and inaccessible documents, so callers cannot tell them apart. */
   getAccessible(user: Identity, documentId: string): StoredDocument | undefined;
   listAccessible(user: Identity): StoredDocument[];
@@ -34,9 +35,10 @@ export function createDocumentStore(): DocumentStore {
   const documents = new Map<string, StoredDocument>();
 
   return {
-    add(meta, rawPages) {
+    add(meta, rawPages, nerNames) {
       const { pages, values } = detectDocument(
         rawPages.map((page) => ({ ...page, text: normalizeText(page.text) })),
+        nerNames,
       );
       const documentId = `doc-${randomUUID()}`;
       const document = {

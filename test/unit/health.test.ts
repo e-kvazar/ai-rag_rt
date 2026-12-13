@@ -1,3 +1,4 @@
+import { noNames } from '../../src/privacy/ner.ts';
 import { expect, test } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
 import { createRegistry } from '../../src/auth/registry.ts';
@@ -13,6 +14,7 @@ test('GET /health returns ok without a token and is not audited', async () => {
     store: createDocumentStore(),
     extractPages: async () => [],
     model: new StubAnswerModel(),
+    detectNames: noNames,
   });
   const response = await server.inject({ method: 'GET', url: '/health' });
 

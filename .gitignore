@@ -8,3 +8,4 @@ pdf/
 .claude/settings.local.json
 scripts/*.py
 .cache/
+models/

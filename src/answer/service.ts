@@ -1,7 +1,9 @@
 import type { RequestEntry } from '../audit/logger.ts';
 import type { Identity } from '../auth/registry.ts';
 import { ModelError, type AnswerModel } from '../llm/model.ts';
+import { normalizeText, type Span } from '../privacy/detector.ts';
 import { countGuesses } from '../privacy/guessCap.ts';
+import type { DetectNames } from '../privacy/ner.ts';
 import { pseudonymize } from '../privacy/pseudonymizer.ts';
 import { search } from '../search/bm25.ts';
 import type { DocumentStore } from '../store/documents.ts';
@@ -32,7 +34,7 @@ export type AnswerResult =
 const needsReview = (audit: Audit): AnswerResult => ({ status: 'needs_review', answers: [], evidence: [], audit });
 
 export async function answerQuestion(
-  { store, model }: { store: DocumentStore; model: AnswerModel },
+  { store, model, detectNames }: { store: DocumentStore; model: AnswerModel; detectNames: DetectNames },
   user: Identity,
   { question, documentId }: { question: string; documentId?: string | undefined },
 ): Promise<AnswerResult> {
@@ -52,6 +54,13 @@ export async function answerQuestion(
   const hits = search(question, permitted, user, { documentId });
   if (hits.length === 0) return needsReview({ ...requested, modelCalled: false });
 
+  let questionNames: Span[];
+  try {
+    questionNames = await detectNames(normalizeText(question));
+  } catch {
+    return { status: 'error', audit: { ...requested, modelCalled: false } };
+  }
+
   const sent = hits.map(({ chunk }) => chunk);
   const pages = new Map(
     permitted.flatMap((document) =>
@@ -63,6 +72,7 @@ export async function answerQuestion(
     // Not chunk.text: a value cut off at its edge would not be recognized.
     sent.map(({ documentId, page, start, end }) => ({ page: pages.get(`${documentId} ${page}`)!, start, end })),
     values,
+    questionNames,
   );
   const audit: Audit = {
     documentIds: unique(sent.map((chunk) => chunk.documentId)), // only the requested one, if any

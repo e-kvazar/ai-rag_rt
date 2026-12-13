@@ -1,3 +1,4 @@
+import { noNames } from '../../src/privacy/ner.ts';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
@@ -95,6 +96,7 @@ describe('SPEC 4 / 3 upload route with OCR failures', () => {
       store,
       extractPages: createExtractPages({ ocr: () => ocr(++n) }),
       model: new StubAnswerModel(),
+      detectNames: noNames,
     });
     const up = (pdf: Buffer) =>
       server.inject({ method: 'POST', url: '/documents?visibility=shared', headers: { authorization: 'Bearer r', 'content-type': 'application/pdf' }, payload: pdf });

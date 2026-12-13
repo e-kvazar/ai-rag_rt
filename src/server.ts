@@ -7,6 +7,8 @@ import type { AuditEntry, AuditLogger, RequestEntry } from './audit/logger.ts';
 import { parseBearer, type Identity, type Registry } from './auth/registry.ts';
 import type { ExtractPages } from './ingest/extractPages.ts';
 import type { AnswerModel } from './llm/model.ts';
+import { normalizeText } from './privacy/detector.ts';
+import type { DetectNames } from './privacy/ner.ts';
 import type { DocumentStore } from './store/documents.ts';
 
 /** The part of an audit entry that the code handling the request decides. */
@@ -31,6 +33,9 @@ export interface ServerDeps {
   store: DocumentStore;
   extractPages: ExtractPages;
   model: AnswerModel;
+  /** Finds nothing if left out, which only tests do. */
+  /** Required: a missing name detector would silently mask fewer names. Tests pass `noNames`. */
+  detectNames: DetectNames;
 }
 
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
@@ -58,7 +63,7 @@ const ERROR_CODES: Record<number, string> = {
 };
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
-  const { registry, audit, store, extractPages, model } = deps;
+  const { registry, audit, store, extractPages, model, detectNames } = deps;
   const server = Fastify({
     logger: false,
     requestTimeout: 120_000, // for receiving the request, not for handling it
@@ -150,7 +155,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     try {
       const pages = await extractPages(body);
       discardedPages = pages.filter((page) => page.discarded).length;
-      ({ documentId } = store.add({ visibility, allowedUserIds: allowedUserId, uploadedBy: user.userId }, pages));
+      const names = [];
+      // One page after another: with other uploads, the model's work stays bounded (see ner.ts).
+      for (const page of pages) names.push(await detectNames(normalizeText(page.text)));
+      ({ documentId } = store.add({ visibility, allowedUserIds: allowedUserId, uploadedBy: user.userId }, pages, names));
     } catch {
       // The error itself is dropped: its message could quote the document.
       return send(request, reply, 422, 'ingestion_failed');
@@ -174,7 +182,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     }
 
     request.auditResult = { accessDecision: 'allowed', outcome: 'error' }; // if it throws
-    const result = await answerQuestion({ store, model }, user, parsed.data);
+    const result = await answerQuestion({ store, model, detectNames }, user, parsed.data);
     if (result.status === 'not_found') {
       request.auditResult = { accessDecision: 'denied', outcome: 'not_found', ...result.audit };
       return send(request, reply, 404, 'not_found');

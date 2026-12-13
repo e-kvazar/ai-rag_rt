@@ -4,6 +4,7 @@ import { loadConfig, type Config } from './config.ts';
 import { createExtractPages } from './ingest/extractPages.ts';
 import { createOcr } from './llm/ocr.ts';
 import { createOpenAIModel } from './llm/openaiModel.ts';
+import { createNer } from './privacy/ner.ts';
 import { buildServer } from './server.ts';
 import { createDocumentStore } from './store/documents.ts';
 
@@ -26,6 +27,13 @@ function loadConfigOrExit(): Config {
 }
 
 const config = loadConfigOrExit();
+// Fail closed: without the model, names that only it finds would reach the hosted model.
+const detectNames = await createNer({ modelPath: config.NER_MODEL_PATH, threshold: config.NER_THRESHOLD }).catch(
+  (error: unknown) => {
+    console.error(`Name detection unavailable: ${error instanceof Error ? error.name : 'not an Error'}`);
+    process.exit(1);
+  },
+);
 const server = buildServer({
   registry: createRegistry(config.DEMO_USERS_JSON),
   audit: createAuditLogger(),
@@ -38,6 +46,7 @@ const server = buildServer({
     apiKey: config.OPENAI_API_KEY,
     model: config.OPENAI_MODEL,
   }),
+  detectNames,
 });
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

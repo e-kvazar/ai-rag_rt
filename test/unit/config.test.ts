@@ -26,6 +26,15 @@ describe('loadConfig', () => {
       ...validEnv,
       DEMO_USERS_JSON: users,
       PORT: 8080,
+      NER_MODEL_PATH: 'models',
+      NER_THRESHOLD: 0.8,
+    });
+  });
+
+  test('reads the NER settings', () => {
+    expect(loadConfig({ ...validEnv, NER_MODEL_PATH: '/opt/ner', NER_THRESHOLD: '0.5' })).toMatchObject({
+      NER_MODEL_PATH: '/opt/ner',
+      NER_THRESHOLD: 0.5,
     });
   });
 
@@ -68,6 +77,9 @@ describe('loadConfig', () => {
     ['PORT', '65536'],
     ['PORT', '0'],
     ['PORT', '1.5'],
+    ['NER_THRESHOLD', 'SECRET'],
+    ['NER_THRESHOLD', '1.5'],
+    ['NER_THRESHOLD', '-0.1'],
   ])('rejects %s=%s without leaking the value', (name, value) => {
     const error = configError({ ...validEnv, [name]: value });
 

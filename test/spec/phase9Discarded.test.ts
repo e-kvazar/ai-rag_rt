@@ -1,3 +1,4 @@
+import { noNames } from '../../src/privacy/ner.ts';
 import { expect, test } from 'vitest';
 import { createAuditLogger } from '../../src/audit/logger.ts';
 import { createRegistry } from '../../src/auth/registry.ts';
@@ -17,6 +18,7 @@ test('SPEC §4/§8: the upload audit line counts discarded pages and keeps their
       { pageNumber: 3, text: '', source: 'ocr', discarded: true },
     ],
     model: new StubAnswerModel(),
+    detectNames: noNames,
   });
   const res = await server.inject({
     method: 'POST',

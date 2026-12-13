@@ -1,3 +1,4 @@
+import { noNames } from '../../src/privacy/ner.ts';
 import { readFileSync } from 'node:fs';
 import type { InjectOptions } from 'fastify';
 import { beforeEach, describe, expect, test } from 'vitest';
@@ -46,6 +47,7 @@ beforeEach(() => {
     store,
     extractPages: async () => [],
     model,
+    detectNames: noNames,
   });
   delivery = store.add(SHARED, fixture('delivery-note')).documentId;
   review = store.add(RESTRICTED, fixture('review-note')).documentId;

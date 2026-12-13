@@ -128,3 +128,18 @@ is a deliberate, bounded exception: a bare surname that is also a common word ("
 "G. L. Vale", in a document about a vale) can become visible. Full names never do, which is why
 longer names are excluded: "Brown, Grace" could otherwise appear.
 **Trade-off:** that bare-surname case. On the dataset, every occurrence it uncovered was an ordinary word.
+
+## D15 — A local NER model is added on top of the rules
+**Context:** the regex rules only catch names after a known label or with initials. On a labelled
+set of 42 hard cases with 33 names (`test/fixtures/ner-eval.json`) they masked 27 % of names.
+**Decision:** a local BERT NER model adds person names at upload and in the question. It only adds
+masking, runs offline inside the container, and the service refuses to start without it.
+**Result:** recall 27 % → 97 %, precision 82 % → 88 % on that set (threshold 0.8; 0.5–0.8 gave the
+same numbers). On the 12 real PDFs it found unlabelled names such as Konrad Knudson and
+Harlan Barber.
+**Trade-off:** the image grows to about 1.8 GB; produce names (Bing, Crenshaw, Okra) are sometimes
+masked; reversed initials ("Hardwick, P. E.") are still missed; NER isn't used for the guessing cap,
+so its view of names can't turn refusals into an oracle.
+**Hardening:** the model's revision and file hashes are pinned in the Dockerfile; the library's own
+logging is off (it would print a failed run's input); pages go to the model in batches that never
+exceed its 512-piece limit; at most 2 model runs at once.

@@ -1,3 +1,4 @@
+import { noNames } from '../../src/privacy/ner.ts';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { canAccess } from '../../src/access/policy.ts';
 import { createAuditLogger } from '../../src/audit/logger.ts';
@@ -26,6 +27,7 @@ beforeEach(() => {
     store,
     extractPages: async () => PAGES,
     model: new StubAnswerModel(),
+    detectNames: noNames,
   });
 });
 const H = { authorization: 'Bearer r', 'content-type': 'application/pdf' };

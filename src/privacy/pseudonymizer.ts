@@ -6,6 +6,7 @@ import {
   detectQuestionNames,
   detectText,
   identifierKey,
+  isSearchableName,
   mergeSpans,
   nameKey,
   namePartsOf,
@@ -66,16 +67,17 @@ interface Replacement {
 
 /**
  * The normalized question, what to mask in it, and a search for the same values and all
- * `permitted` ones in a page.
+ * `permitted` ones in a page. `nerNames` are offsets into `normalizeText(question)`.
  */
-export function detectQuestion(question: string, permitted: readonly ProtectedValues[]) {
+export function detectQuestion(question: string, permitted: readonly ProtectedValues[], nerNames: readonly Span[] = []) {
   const names = permitted.flatMap((values) => values.names);
   const text = normalizeText(question);
   const detected = detectText(text);
   const fullNamesIn = (spans: readonly Span[]) =>
     spans.map(({ start, end }) => text.slice(start, end)).filter((name) => /\s/.test(name));
   const known = {
-    names,
+    // Also the model's names, so that their parts are masked in pages too.
+    names: [...names, ...nerNames.map(({ start, end }) => text.slice(start, end)).filter(isSearchableName)],
     identifiers: [...permitted.flatMap((values) => values.identifiers), ...detected.identifiers],
   };
   // A sequence such as "Will Mara Vale" must not hide that "Mara Vale" is a known name.
@@ -92,18 +94,20 @@ export function detectQuestion(question: string, permitted: readonly ProtectedVa
       .filter((part) => parts.every((item) => !item.parts.has(part) || item.values.commonWords?.has(part))),
   );
   const findInQuestion = createMatcher(known, questionNames);
-  const spans = mergeSpans([...detected.spans, ...unknownNames, ...findInQuestion(text, commonWords)]);
+  const spans = mergeSpans([...detected.spans, ...unknownNames, ...nerNames, ...findInQuestion(text, commonWords)]);
   return { text, spans, spansInPage };
 }
 
 /**
  * Masks one request. Excerpts must be in rank order. `permitted` are the values of the
  * documents the caller may access and no others: masking a name reveals that it is known.
+ * `questionNames` are what a local model found in `normalizeText(question)`.
  */
 export function pseudonymize(
   question: string,
   excerpts: readonly Excerpt[],
   permitted: readonly ProtectedValues[],
+  questionNames: readonly Span[] = [],
 ): Pseudonymized {
   // Private to this call. Only the returned functions can reach them.
   const entries = new Map<string, { original: string; excerpts: Set<number> }>();
@@ -181,7 +185,7 @@ export function pseudonymize(
     return { masked: masked as MaskedText, replacements };
   }
 
-  const { text: asked, spans: questionSpans, spansInPage } = detectQuestion(question, permitted);
+  const { text: asked, spans: questionSpans, spansInPage } = detectQuestion(question, permitted, questionNames);
 
   // Excerpts come first: otherwise the numbers would reveal which guess in a question matched.
   const maskedExcerpts = excerpts.map(({ page, start, end }, i) => ({

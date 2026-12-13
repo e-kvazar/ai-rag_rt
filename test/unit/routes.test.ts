@@ -1,3 +1,4 @@
+import { noNames } from '../../src/privacy/ner.ts';
 import { connect, type AddressInfo } from 'node:net';
 import type { InjectOptions } from 'fastify';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -18,6 +19,7 @@ beforeEach(() => {
     store: createDocumentStore(),
     extractPages: async () => [],
     model: new StubAnswerModel(),
+    detectNames: noNames,
   });
 });
 
@@ -147,6 +149,7 @@ test('a failing audit write blocks the response without leaking the error', asyn
     store: createDocumentStore(),
     extractPages: async () => [],
     model: new StubAnswerModel(),
+    detectNames: noNames,
   });
   const response = await broken.inject({ method: 'POST', url: '/answer', headers: auth });
   expect(response.statusCode).toBe(500);

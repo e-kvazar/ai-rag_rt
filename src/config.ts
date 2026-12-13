@@ -18,6 +18,8 @@ const envSchema = z.object({
     }
   }),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  NER_MODEL_PATH: nonEmpty.default('models'),
+  NER_THRESHOLD: z.coerce.number().min(0).max(1).default(0.8),
 });
 
 export type Config = z.infer<typeof envSchema>;

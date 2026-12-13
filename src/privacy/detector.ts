@@ -303,11 +303,32 @@ export interface DetectedPage {
   };
 }
 
-/** Detects on whole pages, then finds every other occurrence of the document's own values. */
+/**
+ * Whether a name found by the model is also looked for elsewhere. Initials alone ("R.E", "C.J",
+ * from "Hardenburg, R.E.") would mask every "re" or "cj": they stay masked only where found.
+ * "Bo Li" has words of two letters, so it is still looked for.
+ */
+export function isSearchableName(name: string): boolean {
+  return (name.match(/\p{L}+/gu) ?? []).some((word) => word.length >= 2);
+}
+
+/**
+ * Detects on whole pages, then finds every other occurrence of the document's own values.
+ * `nerNames[i]` are the names a local model found in page i: they only add to the rules.
+ */
 export function detectDocument<P extends { readonly text: string }>(
   pages: readonly P[],
+  nerNames: readonly (readonly Span[])[] = [],
 ): { pages: (P & DetectedPage)[]; values: ProtectedValues } {
-  const found = pages.map((page) => detectText(page.text));
+  const found = pages.map(({ text }, i) => {
+    const rules = detectText(text);
+    const ner = nerNames[i] ?? [];
+    return {
+      ...rules,
+      spans: [...rules.spans, ...ner],
+      names: [...rules.names, ...ner.map(({ start, end }) => text.slice(start, end)).filter(isSearchableName)],
+    };
+  });
   const names = [...new Set(found.flatMap((page) => page.names))];
   const identifiers = [...new Set(found.flatMap((page) => page.identifiers))];
   const findFull = createMatcher({ names: [], identifiers }, names);
@@ -396,11 +417,17 @@ export function createMatcher(
     }
     return node;
   };
-  for (const name of [...values.names, ...fullNamesOnly]) nodeFor(name).isName = true;
+  // A name of one word (only the local model finds those) is matched like a name part:
+  // capitalized only, and not where the document uses it as an ordinary word (D14).
+  for (const name of [...values.names, ...fullNamesOnly]) {
+    if (wordsOf(name.replace(/(?<=[\p{Ll}\p{M}])(?=\p{Lu})/gu, ' ')).length > 1 || IS_JOINED_NAME.test(name)) {
+      nodeFor(name).isName = true;
+    }
+  }
   for (const name of values.names) {
     // Words other than initials and particles: "Ed Brown" has two, "B. Oranges" one. With two,
     // "Brown, Ed" would show a full name if the document also had both in lowercase.
-    const words = wordsOf(name.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' ')).filter((word) => word.length > 1 && !IS_PARTICLE.test(word));
+    const words = wordsOf(name.replace(/(?<=[\p{Ll}\p{M}])(?=\p{Lu})/gu, ' ')).filter((word) => word.length > 1 && !IS_PARTICLE.test(word));
     for (const part of new Set(namePartsOf(name))) {
       const node = nodeFor(part);
       node.isNamePart = true;
@@ -506,7 +533,7 @@ export function nameKey(name: string): string {
 
 /** The lowercase words of a name that may be masked on their own. */
 export function namePartsOf(name: string): string[] {
-  const split = name.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, ' '); // MaraVale → Mara Vale
+  const split = name.replace(/(?<=[\p{Ll}\p{M}])(?=\p{Lu})/gu, ' '); // MaraVale → Mara Vale
   return wordsOf(`${name} ${split}`).filter((word) =>
     /^\P{L}*(?:\p{L}\P{L}*){3}/u.test(word) && !STOPWORDS.has(word) && !IS_PARTICLE.test(word),
   );

@@ -1,0 +1,272 @@
+[
+  {
+    "group": "labelled",
+    "text": "Delivery approver: Tomas Rehor.",
+    "names": [
+      "Tomas Rehor"
+    ]
+  },
+  {
+    "group": "labelled",
+    "text": "Approved by Ilona Marsh on Monday.",
+    "names": [
+      "Ilona Marsh"
+    ]
+  },
+  {
+    "group": "labelled",
+    "text": "Contact: Pavel Kriz, warehouse 4.",
+    "names": [
+      "Pavel Kriz"
+    ]
+  },
+  {
+    "group": "labelled",
+    "text": "Signed Dana Holt and Victor Lund.",
+    "names": [
+      "Dana Holt",
+      "Victor Lund"
+    ]
+  },
+  {
+    "group": "labelled",
+    "text": "Employee: Hana Brezinova",
+    "names": [
+      "Hana Brezinova"
+    ]
+  },
+  {
+    "group": "unlabelled",
+    "text": "Thanks to Jan Novak for the delivery.",
+    "names": [
+      "Jan Novak"
+    ]
+  },
+  {
+    "group": "unlabelled",
+    "text": "The pallets were counted by hand, and Eva Sterling checked the seals.",
+    "names": [
+      "Eva Sterling"
+    ]
+  },
+  {
+    "group": "unlabelled",
+    "text": "Martin Dvorak will collect the cartons on Friday.",
+    "names": [
+      "Martin Dvorak"
+    ]
+  },
+  {
+    "group": "unlabelled",
+    "text": "Please send the invoice to Lucie Pokorna before noon.",
+    "names": [
+      "Lucie Pokorna"
+    ]
+  },
+  {
+    "group": "unlabelled",
+    "text": "After the inspection, Robert Kane reported two damaged boxes.",
+    "names": [
+      "Robert Kane"
+    ]
+  },
+  {
+    "group": "unlabelled",
+    "text": "The driver, Oskar Lind, arrived late.",
+    "names": [
+      "Oskar Lind"
+    ]
+  },
+  {
+    "group": "unlabelled",
+    "text": "Questions about returns go to Marta Silva in accounting.",
+    "names": [
+      "Marta Silva"
+    ]
+  },
+  {
+    "group": "unlabelled",
+    "text": "Ondrej Bartos and Klara Mayer reviewed the stock levels.",
+    "names": [
+      "Ondrej Bartos",
+      "Klara Mayer"
+    ]
+  },
+  {
+    "group": "reversed",
+    "text": "Novak, Jan confirmed the count.",
+    "names": [
+      "Novak, Jan"
+    ]
+  },
+  {
+    "group": "reversed",
+    "text": "Reference: Hardwick, P. E., Storage of fruit, 1987.",
+    "names": [
+      "Hardwick, P. E."
+    ]
+  },
+  {
+    "group": "reversed",
+    "text": "See Brandt, Susan and Ito, Ken for the method.",
+    "names": [
+      "Brandt, Susan",
+      "Ito, Ken"
+    ]
+  },
+  {
+    "group": "unknown label",
+    "text": "Driver: Eva Brown",
+    "names": [
+      "Eva Brown"
+    ]
+  },
+  {
+    "group": "unknown label",
+    "text": "Inspector: Viktor Hale",
+    "names": [
+      "Viktor Hale"
+    ]
+  },
+  {
+    "group": "unknown label",
+    "text": "Prepared for: Nadia Okafor",
+    "names": [
+      "Nadia Okafor"
+    ]
+  },
+  {
+    "group": "unknown label",
+    "text": "Recipient - Petra Kolar",
+    "names": [
+      "Petra Kolar"
+    ]
+  },
+  {
+    "group": "table",
+    "text": "| Role | Person |\n| Driver | Simon Vega |\n| Checker | Lena Wolf |",
+    "names": [
+      "Simon Vega",
+      "Lena Wolf"
+    ]
+  },
+  {
+    "group": "table",
+    "text": "Shift lead\nAnna Ruiz\nDock\n4",
+    "names": [
+      "Anna Ruiz"
+    ]
+  },
+  {
+    "group": "accents",
+    "text": "Thanks to Jiří Šťastný and Zoë Müller.",
+    "names": [
+      "Jiří Šťastný",
+      "Zoë Müller"
+    ]
+  },
+  {
+    "group": "initials",
+    "text": "By G. L. Ferrand and D. C. Moss.",
+    "names": [
+      "G. L. Ferrand",
+      "D. C. Moss"
+    ]
+  },
+  {
+    "group": "initials",
+    "text": "Data supplied by R. Patel.",
+    "names": [
+      "R. Patel"
+    ]
+  },
+  {
+    "group": "ocr noise",
+    "text": "Delivery appr0ver: Tomas Rehor .",
+    "names": [
+      "Tomas Rehor"
+    ]
+  },
+  {
+    "group": "ocr noise",
+    "text": "Thanks to Jan  Novak for the de- livery.",
+    "names": [
+      "Jan  Novak"
+    ]
+  },
+  {
+    "group": "not a name",
+    "text": "The U.S. Department of Agriculture issued the report.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Oranges and Lemons were stowed in Hold No. 3.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Broccoli and Honeydew must be kept cool.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Shipped from Los Angeles to Rotterdam in May.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Cartons received: 18. Hold damaged cartons for 2 business days.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Agricultural Imports and Exports, 1894-1898.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Use the Quarantine Shelf in Warehouse B.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "The Holland American Line operated the ship.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Figure 1. Temperature Records for Ship A.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Internal handling cost: EUR 480.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Market Quality Research Division, Fresno.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Use Fiberboard Boxes for Fresh Apricots.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Golden Delicious and Red Delicious apples.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Figure 2. Loading patterns: B. Oranges on 34-inch pallets.",
+    "names": []
+  },
+  {
+    "group": "not a name",
+    "text": "Readings from Ship F. Temperatures were obtained from 2 cables.",
+    "names": []
+  }
+]
